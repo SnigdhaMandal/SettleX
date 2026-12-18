@@ -1463,6 +1463,27 @@ BEGIN
             RAISE EXCEPTION 'Expense creator cannot directly modify shares; use mark_share_paid';
         END IF;
 
+        -- Once a share has been marked paid or assigned a txHash, paid and txHash are immutable (Issue #349)
+        IF EXISTS (
+            SELECT 1
+            FROM jsonb_array_elements(OLD.shares) AS os
+            JOIN jsonb_array_elements(NEW.shares) AS ns
+              ON os->>'memberId' = ns->>'memberId'
+            WHERE (
+                COALESCE((os->>'paid')::boolean, false) = true
+                OR NULLIF(os->>'txHash', '') IS NOT NULL
+            )
+              AND (
+                COALESCE((ns->>'paid')::boolean, false) IS DISTINCT FROM COALESCE((os->>'paid')::boolean, false)
+                OR NULLIF(ns->>'txHash', '') IS DISTINCT FROM NULLIF(os->>'txHash', '')
+                OR (ns->>'paidBy') IS DISTINCT FROM (os->>'paidBy')
+                OR (ns->>'markedAt') IS DISTINCT FROM (os->>'markedAt')
+                OR (ns->>'manual') IS DISTINCT FROM (os->>'manual')
+              )
+        ) THEN
+            RAISE EXCEPTION 'Cannot modify paid status or transaction hash of an already paid share';
+        END IF;
+
         -- For creator edits, run assert_valid_expense_payload against NEW (allowing already-paid shares to keep paid/txHash) (SX-034)
         PERFORM public.assert_valid_expense_payload(
             NEW.total_amount,
@@ -1516,7 +1537,8 @@ BEGIN
             END IF;
         END IF;
 
-        -- Non-creators modifying shares: can ONLY mark their own share as paid (paid: false -> true) with valid txHash (SX-030)
+        -- Non-creators modifying shares: payment fields may only change via mark_share_paid RPC,
+        -- and paid / txHash are immutable once set (SX-030 & Issue #349)
         IF NEW.shares IS DISTINCT FROM OLD.shares THEN
             v_old_shares_count := jsonb_array_length(OLD.shares);
             v_new_shares_count := jsonb_array_length(NEW.shares);
@@ -1566,13 +1588,34 @@ BEGIN
                         RAISE EXCEPTION 'Cannot unmark a paid share';
                     END IF;
 
+                    -- Once paid or assigned a txHash, paid and txHash are unchangeable (Issue #349)
+                    IF (
+                        COALESCE((v_old_share->>'paid')::boolean, false) = true
+                        OR NULLIF(v_old_share->>'txHash', '') IS NOT NULL
+                    ) AND (
+                        COALESCE((v_new_share->>'paid')::boolean, false) IS DISTINCT FROM COALESCE((v_old_share->>'paid')::boolean, false)
+                        OR NULLIF(v_new_share->>'txHash', '') IS DISTINCT FROM NULLIF(v_old_share->>'txHash', '')
+                        OR (v_new_share->>'paidBy') IS DISTINCT FROM (v_old_share->>'paidBy')
+                        OR (v_new_share->>'markedAt') IS DISTINCT FROM (v_old_share->>'markedAt')
+                        OR (v_new_share->>'manual') IS DISTINCT FROM (v_old_share->>'manual')
+                    ) THEN
+                        RAISE EXCEPTION 'Cannot modify paid status or transaction hash of an already paid share';
+                    END IF;
+
+                    -- Only mark_share_paid may change payment fields (Issue #349)
+                    IF NOT v_via_rpc THEN
+                        RAISE EXCEPTION 'Members cannot directly modify shares; use mark_share_paid';
+                    END IF;
+
                     IF COALESCE((v_new_share->>'paid')::boolean, false) = true THEN
                         IF v_new_share->>'txHash' IS NULL OR NOT (v_new_share->>'txHash' ~ '^[0-9a-f]{64}$') THEN
                             RAISE EXCEPTION 'Valid transaction hash is required when marking share as paid';
                         END IF;
-                        -- Global uniqueness check in payments table (SX-028)
+                        -- Global uniqueness check in payments table (SX-028), excluding this share's own row from mark_share_paid
                         IF EXISTS (
-                            SELECT 1 FROM public.payments WHERE tx_hash = v_new_share->>'txHash'
+                            SELECT 1 FROM public.payments
+                            WHERE tx_hash = v_new_share->>'txHash'
+                              AND (expense_id <> NEW.id OR member_id <> (v_new_share->>'memberId'))
                         ) THEN
                             RAISE EXCEPTION 'Transaction hash already used on another payment';
                         END IF;
