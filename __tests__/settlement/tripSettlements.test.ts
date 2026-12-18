@@ -1,105 +1,93 @@
-import { fetchTripSettlements } from "@/lib/settlement/tripSettlements";
-import { getAuthenticatedClient } from "@/lib/supabase/session";
+import { recordTripSettlement } from "@/lib/settlement/tripSettlements";
+import { requireAuthenticatedClient } from "@/lib/supabase/session";
 
 jest.mock("@/lib/supabase/session", () => ({
-  getAuthenticatedClient: jest.fn(),
-  requireAuthenticatedClient: jest.fn(),
+  getAuthenticatedClient: jest.fn(async () => null),
+  requireAuthenticatedClient: jest.fn(async () => ({})),
 }));
 
-jest.mock("@/lib/observability/logger", () => ({
-  logWarn: jest.fn(),
-}));
+describe("recordTripSettlement client helper (Issue #348)", () => {
+  const WALLET = "GDQNY3PBOJOKYZSRMK2S7LHHGWZIUISD4QORETLMXEWXBI7KFZZMKTL3";
+  const TRIP_ID = "11111111-1111-4111-8111-111111111111";
+  const TX_HASH = "b".repeat(64);
+  const originalFetch = global.fetch;
 
-const WALLET = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
-
-describe("fetchTripSettlements (Issue #345)", () => {
-  const mockedGetClient = jest.mocked(getAuthenticatedClient);
-
-  beforeEach(() => {
+  afterEach(() => {
+    global.fetch = originalFetch;
     jest.clearAllMocks();
   });
 
-  it("returns an error when there is no authenticated wallet session", async () => {
-    mockedGetClient.mockResolvedValueOnce(null);
-
-    const result = await fetchTripSettlements(WALLET, "trip-1");
-
-    expect(result).toEqual({
-      ok: false,
-      error: "Sign in with your wallet to load trip settlements.",
-    });
-  });
-
-  it("returns an error when checking the wallet session throws", async () => {
-    mockedGetClient.mockRejectedValueOnce(new Error("Cannot reach the SettleX server to sign in."));
-
-    const result = await fetchTripSettlements(WALLET, "trip-1");
-
-    expect(result).toEqual({
-      ok: false,
-      error: "Cannot reach the SettleX server to sign in.",
-    });
-  });
-
-  it("returns an error when the Supabase query fails", async () => {
-    const order = jest.fn().mockResolvedValueOnce({
-      data: null,
-      error: { message: "permission denied for table trip_settlements" },
-    });
-    const eq = jest.fn(() => ({ order }));
-    const select = jest.fn(() => ({ eq }));
-    mockedGetClient.mockResolvedValueOnce({
-      from: jest.fn(() => ({ select })),
-    } as never);
-
-    const result = await fetchTripSettlements(WALLET, "trip-1");
-
-    expect(result.ok).toBe(false);
-    if (!result.ok) {
-      expect(result.error.length).toBeGreaterThan(0);
-    }
-  });
-
-  it("returns settlements on success", async () => {
-    const order = jest.fn().mockResolvedValueOnce({
-      data: [
-        {
-          id: "s-1",
-          trip_id: "trip-1",
+  it("posts settlement payload to /api/settlement/record and maps returned row", async () => {
+    const fetchMock = jest.fn(async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        settlement: {
+          id: "22222222-2222-4222-8222-222222222222",
+          trip_id: TRIP_ID,
           from_member_id: "m-bob",
           to_member_id: "m-alice",
           from_wallet: WALLET,
-          to_wallet: "GBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
-          amount: "5.0000000",
-          tx_hash: "a".repeat(64),
+          to_wallet: "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
+          amount: "10.0000000",
+          tx_hash: TX_HASH,
           created_at: "2026-01-01T00:00:00.000Z",
         },
-      ],
-      error: null,
+      }),
+    }));
+    global.fetch = fetchMock as unknown as typeof fetch;
+
+    const result = await recordTripSettlement(WALLET, {
+      tripId: TRIP_ID,
+      fromMemberId: "m-bob",
+      toMemberId: "m-alice",
+      amount: "10.0000000",
+      txHash: TX_HASH.toUpperCase(),
     });
-    const eq = jest.fn(() => ({ order }));
-    const select = jest.fn(() => ({ eq }));
-    mockedGetClient.mockResolvedValueOnce({
-      from: jest.fn(() => ({ select })),
-    } as never);
 
-    const result = await fetchTripSettlements(WALLET, "trip-1");
-
-    expect(result).toEqual({
-      ok: true,
-      settlements: [
-        {
-          id: "s-1",
-          tripId: "trip-1",
+    expect(requireAuthenticatedClient).toHaveBeenCalledWith(WALLET);
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/settlement/record",
+      expect.objectContaining({
+        method: "POST",
+        credentials: "same-origin",
+        body: JSON.stringify({
+          tripId: TRIP_ID,
           fromMemberId: "m-bob",
           toMemberId: "m-alice",
-          fromWallet: WALLET,
-          toWallet: "GBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
-          amount: "5.0000000",
-          txHash: "a".repeat(64),
-          createdAt: "2026-01-01T00:00:00.000Z",
-        },
-      ],
+          amount: "10.0000000",
+          txHash: TX_HASH,
+        }),
+      }),
+    );
+    expect(result).toEqual({
+      id: "22222222-2222-4222-8222-222222222222",
+      tripId: TRIP_ID,
+      fromMemberId: "m-bob",
+      toMemberId: "m-alice",
+      fromWallet: WALLET,
+      toWallet: "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
+      amount: "10.0000000",
+      txHash: TX_HASH,
+      createdAt: "2026-01-01T00:00:00.000Z",
     });
+  });
+
+  it("throws the server error message when /api/settlement/record rejects", async () => {
+    global.fetch = jest.fn(async () => ({
+      ok: false,
+      status: 422,
+      json: async () => ({ error: "Settlement amount exceeds the outstanding debt" }),
+    })) as unknown as typeof fetch;
+
+    await expect(
+      recordTripSettlement(WALLET, {
+        tripId: TRIP_ID,
+        fromMemberId: "m-bob",
+        toMemberId: "m-alice",
+        amount: "99999999",
+        txHash: TX_HASH,
+      }),
+    ).rejects.toThrow("Settlement amount exceeds the outstanding debt");
   });
 });

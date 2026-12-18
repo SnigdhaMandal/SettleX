@@ -105,24 +105,42 @@ export interface RecordTripSettlementParams {
   txHash: string;
 }
 
-/** Records one settle-up transfer. Throws on rejection. */
+/** Records one settle-up transfer via the verified server route. Throws on rejection. */
 export async function recordTripSettlement(
   walletAddress: string,
   params: RecordTripSettlementParams,
 ): Promise<TripSettlement> {
-  const client = await requireAuthenticatedClient(walletAddress);
-  const { data, error } = await client.rpc("record_trip_settlement", {
-    p_trip_id: params.tripId,
-    p_from_member_id: params.fromMemberId,
-    p_to_member_id: params.toMemberId,
-    p_amount: params.amount,
-    p_tx_hash: params.txHash.toLowerCase(),
+  await requireAuthenticatedClient(walletAddress);
+  const response = await fetch("/api/settlement/record", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    credentials: "same-origin",
+    cache: "no-store",
+    body: JSON.stringify({
+      tripId: params.tripId,
+      fromMemberId: params.fromMemberId,
+      toMemberId: params.toMemberId,
+      amount: params.amount,
+      txHash: params.txHash.toLowerCase(),
+    }),
   });
-  if (error) throw error;
-  if (!data || data.length === 0) {
+
+  const payload = (await response.json().catch(() => null)) as
+    | { settlement?: SettlementRow; error?: unknown }
+    | null;
+
+  if (!response.ok) {
+    const message =
+      payload && typeof payload.error === "string"
+        ? payload.error
+        : "The settlement could not be recorded. Please try again.";
+    throw new Error(message);
+  }
+
+  if (!payload?.settlement) {
     throw new Error("The settlement could not be recorded. Please try again.");
   }
-  return rowToSettlement(data[0]);
+  return rowToSettlement(payload.settlement);
 }
 
 // Pending settlements cached in localStorage

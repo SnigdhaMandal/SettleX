@@ -469,6 +469,7 @@ export type Database = {
           p_to_member_id: string;
           p_amount: string;
           p_tx_hash: string;
+          p_caller_wallet?: string;
         };
         Returns: Database["public"]["Tables"]["trip_settlements"]["Row"][];
       };

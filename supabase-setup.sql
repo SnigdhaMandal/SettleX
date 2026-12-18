@@ -3085,16 +3085,19 @@ CREATE POLICY "Trip members can view settlements" ON public.trip_settlements
     );
 
 -- No INSERT / UPDATE / DELETE policies: settlements are append-only and are
--- written exclusively by record_trip_settlement().
+-- written exclusively by record_trip_settlement() via the verified server route.
 REVOKE ALL ON public.trip_settlements FROM PUBLIC, anon, authenticated;
 GRANT SELECT ON public.trip_settlements TO authenticated;
+
+DROP FUNCTION IF EXISTS public.record_trip_settlement(UUID, TEXT, TEXT, TEXT, TEXT);
 
 CREATE OR REPLACE FUNCTION public.record_trip_settlement(
     p_trip_id UUID,
     p_from_member_id TEXT,
     p_to_member_id TEXT,
     p_amount TEXT,
-    p_tx_hash TEXT
+    p_tx_hash TEXT,
+    p_caller_wallet TEXT DEFAULT NULL
 )
 RETURNS SETOF public.trip_settlements
 LANGUAGE plpgsql
@@ -3106,10 +3109,24 @@ DECLARE
     v_trip public.trips%ROWTYPE;
     v_from_wallet TEXT;
     v_to_wallet TEXT;
+    v_amount_stroops BIGINT;
+    v_from_balance BIGINT;
+    v_to_balance BIGINT;
+    v_max_owed_stroops BIGINT;
 BEGIN
     v_caller_wallet := public.settlex_wallet();
     IF v_caller_wallet IS NULL THEN
-        RAISE EXCEPTION 'Not authenticated';
+        IF (
+            pg_catalog.current_user = 'service_role'
+            OR COALESCE(
+                NULLIF(pg_catalog.current_setting('request.jwt.claims', true), '')::jsonb ->> 'role',
+                ''
+            ) = 'service_role'
+        ) AND NULLIF(p_caller_wallet, '') IS NOT NULL THEN
+            v_caller_wallet := p_caller_wallet;
+        ELSE
+            RAISE EXCEPTION 'Not authenticated';
+        END IF;
     END IF;
 
     IF p_tx_hash IS NULL OR NOT (p_tx_hash ~ '^[0-9a-f]{64}$') THEN
@@ -3122,6 +3139,7 @@ BEGIN
        OR p_amount::NUMERIC > 100000000 THEN
         RAISE EXCEPTION 'Settlement amount is invalid';
     END IF;
+    v_amount_stroops := pg_catalog.round(p_amount::NUMERIC * 10000000)::BIGINT;
 
     IF p_from_member_id IS NULL OR p_to_member_id IS NULL
        OR p_from_member_id = p_to_member_id THEN
@@ -3137,7 +3155,9 @@ BEGIN
         RAISE EXCEPTION 'Transaction hash already used on another payment';
     END IF;
 
-    SELECT * INTO v_trip FROM public.trips WHERE id = p_trip_id FOR SHARE;
+    -- Lock the trip row exclusively so concurrent settlement writes cannot race
+    -- past the outstanding debt cap.
+    SELECT * INTO v_trip FROM public.trips WHERE id = p_trip_id FOR UPDATE;
     IF NOT FOUND THEN
         RAISE EXCEPTION 'Trip not found';
     END IF;
@@ -3174,6 +3194,120 @@ BEGIN
         RAISE EXCEPTION 'Only the sender can record this settlement';
     END IF;
 
+    -- Compute each party's net balance in stroops across unpaid trip shares
+    -- and prior settlements (positive = is owed, negative = owes).
+    WITH trip_expense_rows AS (
+        SELECT e.id, e.paid_by_member_id, e.members, e.shares
+        FROM public.expenses e
+        WHERE e.id::TEXT = ANY(v_trip.expense_ids)
+           OR EXISTS (
+               SELECT 1
+               FROM public.trip_expenses te
+               WHERE te.trip_id = p_trip_id
+                 AND te.expense_id = e.id
+           )
+    ),
+    open_debts AS (
+        SELECT
+            COALESCE(
+                NULLIF(s->>'walletAddress', ''),
+                (
+                    SELECT NULLIF(m->>'walletAddress', '')
+                    FROM pg_catalog.jsonb_array_elements(e.members) AS m
+                    WHERE m->>'id' = s->>'memberId'
+                    LIMIT 1
+                )
+            ) AS debtor_wallet,
+            s->>'memberId' AS debtor_member_id,
+            (
+                SELECT NULLIF(m->>'walletAddress', '')
+                FROM pg_catalog.jsonb_array_elements(e.members) AS m
+                WHERE m->>'id' = e.paid_by_member_id
+                LIMIT 1
+            ) AS creditor_wallet,
+            e.paid_by_member_id AS creditor_member_id,
+            pg_catalog.round((s->>'amount')::NUMERIC * 10000000)::BIGINT AS stroops
+        FROM trip_expense_rows e,
+             pg_catalog.jsonb_array_elements(e.shares) AS s
+        WHERE s->>'memberId' <> e.paid_by_member_id
+          AND COALESCE((s->>'paid')::BOOLEAN, false) = false
+    ),
+    share_deltas AS (
+        SELECT
+            COALESCE(
+                pg_catalog.sum(
+                    CASE
+                        WHEN (creditor_wallet = v_from_wallet OR (creditor_wallet IS NULL AND creditor_member_id = p_from_member_id))
+                         AND NOT (debtor_wallet = v_from_wallet OR (debtor_wallet IS NULL AND debtor_member_id = p_from_member_id))
+                        THEN stroops
+                        WHEN (debtor_wallet = v_from_wallet OR (debtor_wallet IS NULL AND debtor_member_id = p_from_member_id))
+                         AND NOT (creditor_wallet = v_from_wallet OR (creditor_wallet IS NULL AND creditor_member_id = p_from_member_id))
+                        THEN -stroops
+                        ELSE 0
+                    END
+                ),
+                0
+            )::BIGINT AS from_share_bal,
+            COALESCE(
+                pg_catalog.sum(
+                    CASE
+                        WHEN (creditor_wallet = v_to_wallet OR (creditor_wallet IS NULL AND creditor_member_id = p_to_member_id))
+                         AND NOT (debtor_wallet = v_to_wallet OR (debtor_wallet IS NULL AND debtor_member_id = p_to_member_id))
+                        THEN stroops
+                        WHEN (debtor_wallet = v_to_wallet OR (debtor_wallet IS NULL AND debtor_member_id = p_to_member_id))
+                         AND NOT (creditor_wallet = v_to_wallet OR (creditor_wallet IS NULL AND creditor_member_id = p_to_member_id))
+                        THEN -stroops
+                        ELSE 0
+                    END
+                ),
+                0
+            )::BIGINT AS to_share_bal
+        FROM open_debts
+    ),
+    settlement_deltas AS (
+        SELECT
+            COALESCE(
+                pg_catalog.sum(
+                    CASE
+                        WHEN from_wallet = v_from_wallet OR from_member_id = p_from_member_id THEN pg_catalog.round(amount::NUMERIC * 10000000)::BIGINT
+                        WHEN to_wallet = v_from_wallet OR to_member_id = p_from_member_id THEN -pg_catalog.round(amount::NUMERIC * 10000000)::BIGINT
+                        ELSE 0
+                    END
+                ),
+                0
+            )::BIGINT AS from_settle_bal,
+            COALESCE(
+                pg_catalog.sum(
+                    CASE
+                        WHEN from_wallet = v_to_wallet OR from_member_id = p_to_member_id THEN pg_catalog.round(amount::NUMERIC * 10000000)::BIGINT
+                        WHEN to_wallet = v_to_wallet OR to_member_id = p_to_member_id THEN -pg_catalog.round(amount::NUMERIC * 10000000)::BIGINT
+                        ELSE 0
+                    END
+                ),
+                0
+            )::BIGINT AS to_settle_bal
+        FROM public.trip_settlements
+        WHERE trip_id = p_trip_id
+    )
+    SELECT
+        (sd.from_share_bal + st.from_settle_bal)::BIGINT,
+        (sd.to_share_bal + st.to_settle_bal)::BIGINT
+    INTO v_from_balance, v_to_balance
+    FROM share_deltas sd, settlement_deltas st;
+
+    IF v_from_balance >= 0 THEN
+        RAISE EXCEPTION 'Sender has no outstanding debt to settle in this trip';
+    END IF;
+
+    IF v_to_balance <= 0 THEN
+        RAISE EXCEPTION 'Recipient is not owed any balance in this trip';
+    END IF;
+
+    v_max_owed_stroops := LEAST(-v_from_balance, v_to_balance);
+    IF v_amount_stroops > v_max_owed_stroops THEN
+        RAISE EXCEPTION 'Settlement amount exceeds the outstanding debt';
+    END IF;
+
     RETURN QUERY
     INSERT INTO public.trip_settlements (
         trip_id, from_member_id, to_member_id, from_wallet, to_wallet, amount, tx_hash
@@ -3185,8 +3319,8 @@ BEGIN
 END;
 $$;
 
-REVOKE ALL ON FUNCTION public.record_trip_settlement(UUID, TEXT, TEXT, TEXT, TEXT) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.record_trip_settlement(UUID, TEXT, TEXT, TEXT, TEXT) TO authenticated;
+REVOKE ALL ON FUNCTION public.record_trip_settlement(UUID, TEXT, TEXT, TEXT, TEXT, TEXT) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.record_trip_settlement(UUID, TEXT, TEXT, TEXT, TEXT, TEXT) TO service_role;
 
 -- The reverse guard: a hash already used for a settlement cannot be replayed
 -- through mark_share_paid as a direct share payment.
