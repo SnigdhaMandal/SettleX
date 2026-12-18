@@ -1328,6 +1328,7 @@ DECLARE
     v_share_elem JSONB;
     v_has_paid_share BOOLEAN := false;
     v_via_rpc BOOLEAN := false;
+    v_via_trip_sync BOOLEAN := false;
 BEGIN
     v_caller := public.settlex_wallet();
     
@@ -1355,27 +1356,36 @@ BEGIN
 
     v_is_creator := (v_caller = OLD.created_by_wallet);
     v_via_rpc := (COALESCE(current_setting('settlex.via_rpc', true), 'off') = 'on');
+    v_via_trip_sync := (
+        COALESCE(pg_catalog.current_setting('settlex.via_trip_sync', true), 'off') = 'on'
+        AND pg_catalog.pg_trigger_depth() >= 2
+    );
 
-    -- Acceptance is an append-only, self-service transition. The RPC below is
-    -- SECURITY DEFINER so a pending invitee can accept without first receiving
-    -- SELECT/UPDATE access to the expense row.
+    -- Acceptance is a self-service transition: a member may only add or remove
+    -- their own wallet. Trip-to-expense auto-acceptance runs exclusively via the
+    -- trusted sync_trip_expenses_accepted_wallets() trigger (Issue #351).
     IF NEW.accepted_wallets IS DISTINCT FROM OLD.accepted_wallets THEN
-        IF (
-            v_is_creator
-            OR NOT (v_caller = ANY(OLD.member_wallets))
-            OR v_caller = ANY(OLD.accepted_wallets)
-            OR NOT (OLD.accepted_wallets <@ NEW.accepted_wallets)
-            OR pg_catalog.cardinality(NEW.accepted_wallets) <> pg_catalog.cardinality(OLD.accepted_wallets) + 1
-            OR NOT (v_caller = ANY(NEW.accepted_wallets))
-        ) AND NOT EXISTS (
-            SELECT 1 FROM public.trips t
-            WHERE NEW.id::TEXT = ANY(t.expense_ids)
-              AND (
-                  v_caller = t.created_by_wallet
-                  OR (v_caller = ANY(t.member_wallets) AND v_caller = ANY(t.accepted_wallets))
-              )
-        ) THEN
-            RAISE EXCEPTION 'A wallet may only accept its own pending expense invitation';
+        IF NOT v_via_trip_sync THEN
+            IF v_is_creator
+               OR NOT (v_caller = ANY(OLD.member_wallets))
+               OR NOT (
+                   (
+                       NOT (v_caller = ANY(OLD.accepted_wallets))
+                       AND OLD.accepted_wallets <@ NEW.accepted_wallets
+                       AND NEW.accepted_wallets <@ pg_catalog.array_append(OLD.accepted_wallets, v_caller)
+                       AND pg_catalog.cardinality(NEW.accepted_wallets) = pg_catalog.cardinality(OLD.accepted_wallets) + 1
+                       AND v_caller = ANY(NEW.accepted_wallets)
+                   )
+                   OR (
+                       v_caller = ANY(OLD.accepted_wallets)
+                       AND NEW.accepted_wallets <@ OLD.accepted_wallets
+                       AND OLD.accepted_wallets <@ pg_catalog.array_append(NEW.accepted_wallets, v_caller)
+                       AND pg_catalog.cardinality(NEW.accepted_wallets) = pg_catalog.cardinality(OLD.accepted_wallets) - 1
+                       AND NOT (v_caller = ANY(NEW.accepted_wallets))
+                   )
+               ) THEN
+                RAISE EXCEPTION 'A wallet may only accept its own pending expense invitation';
+            END IF;
         END IF;
 
         IF NEW.title IS DISTINCT FROM OLD.title
@@ -1389,10 +1399,14 @@ BEGIN
            OR NEW.created_at IS DISTINCT FROM OLD.created_at
            OR NEW.settled IS DISTINCT FROM OLD.settled
            OR NEW.created_by_wallet IS DISTINCT FROM OLD.created_by_wallet
-           OR NEW.member_wallets IS DISTINCT FROM OLD.member_wallets THEN
+           OR NEW.member_wallets IS DISTINCT FROM OLD.member_wallets
+           OR (v_via_trip_sync AND NEW.declined_wallets IS DISTINCT FROM OLD.declined_wallets) THEN
             RAISE EXCEPTION 'Accepting an invitation cannot modify the expense';
         END IF;
-        RETURN NEW;
+
+        IF NEW.declined_wallets IS NOT DISTINCT FROM OLD.declined_wallets THEN
+            RETURN NEW;
+        END IF;
     END IF;
 
     -- Declining / leaving an expense
@@ -1972,7 +1986,9 @@ BEFORE INSERT ON trips
 FOR EACH ROW
 EXECUTE FUNCTION validate_trip_insert();
 
--- Sync trigger to auto-accept trip expenses for accepted trip members
+-- Sync trigger to auto-accept trip expenses for accepted trip members.
+-- Runs as trusted code via settlex.via_trip_sync + nested trigger depth so
+-- validate_expense_update() does not need to widen member rules (Issue #351).
 CREATE OR REPLACE FUNCTION public.sync_trip_expenses_accepted_wallets()
 RETURNS TRIGGER
 LANGUAGE plpgsql
@@ -1981,18 +1997,25 @@ SET search_path = ''
 AS $$
 BEGIN
     IF NEW.expense_ids IS NOT NULL AND pg_catalog.array_length(NEW.expense_ids, 1) > 0 THEN
-        UPDATE public.expenses
-        SET accepted_wallets = (
-            SELECT pg_catalog.array_agg(DISTINCT w)
-            FROM pg_catalog.unnest(pg_catalog.array_cat(expenses.accepted_wallets, NEW.accepted_wallets)) AS w
-            WHERE w = ANY(expenses.member_wallets)
-        )
-        WHERE id::TEXT = ANY(NEW.expense_ids)
-          AND NOT (
-              SELECT COALESCE(pg_catalog.array_agg(w), ARRAY[]::TEXT[])
-              FROM pg_catalog.unnest(NEW.accepted_wallets) AS w
-              WHERE w = ANY(expenses.member_wallets)
-          ) <@ expenses.accepted_wallets;
+        PERFORM pg_catalog.set_config('settlex.via_trip_sync', 'on', true);
+        BEGIN
+            UPDATE public.expenses
+            SET accepted_wallets = (
+                SELECT pg_catalog.array_agg(DISTINCT w)
+                FROM pg_catalog.unnest(pg_catalog.array_cat(expenses.accepted_wallets, NEW.accepted_wallets)) AS w
+                WHERE w = ANY(expenses.member_wallets)
+            )
+            WHERE id::TEXT = ANY(NEW.expense_ids)
+              AND NOT (
+                  SELECT COALESCE(pg_catalog.array_agg(w), ARRAY[]::TEXT[])
+                  FROM pg_catalog.unnest(NEW.accepted_wallets) AS w
+                  WHERE w = ANY(expenses.member_wallets)
+              ) <@ expenses.accepted_wallets;
+            PERFORM pg_catalog.set_config('settlex.via_trip_sync', 'off', true);
+        EXCEPTION WHEN OTHERS THEN
+            PERFORM pg_catalog.set_config('settlex.via_trip_sync', 'off', true);
+            RAISE;
+        END;
     END IF;
     RETURN NEW;
 END;
