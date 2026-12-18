@@ -588,26 +588,41 @@ export function ExpenseProvider({ children }: { children: React.ReactNode }) {
       });
 
       try {
-        const client = await getClient();
+        await getClient();
 
-        // Single write path: the row-locked mark_share_paid RPC. It enforces
-        // the rules a direct UPDATE cannot (caller authorisation, one hash per
-        // payment, no re-marking a paid share, creator restrictions SX-026 /
-        // SX-028), so its rejections are final. There is deliberately no
-        // client-side fallback that writes the shares array directly: that
-        // would turn every business rejection into a silent bypass.
-        const { data: rpcData, error: rpcErr } = await client.rpc("mark_share_paid", {
-          p_expense_id: expenseId,
-          p_member_id: memberId,
-          p_tx_hash: txHash,
+        // Single write path: the server route verifies the transaction on Stellar
+        // Horizon before invoking mark_share_paid_verified() (Issue #350). There is
+        // deliberately no client-side fallback that writes the shares array directly:
+        // that would turn every business or verification rejection into a silent bypass.
+        const response = await fetch("/api/payment/mark-paid", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          credentials: "same-origin",
+          cache: "no-store",
+          body: JSON.stringify({
+            expenseId,
+            memberId,
+            txHash,
+          }),
         });
 
-        if (rpcErr) throw rpcErr;
-        if (!rpcData || rpcData.length === 0) {
+        const payload = (await response.json().catch(() => null)) as
+          | { expense?: unknown; error?: unknown }
+          | null;
+
+        if (!response.ok) {
+          const message =
+            payload && typeof payload.error === "string"
+              ? payload.error
+              : "The payment could not be recorded. Please try again.";
+          throw new Error(message);
+        }
+
+        if (!payload?.expense) {
           throw new Error("The payment could not be recorded. Please try again.");
         }
 
-        const updatedRow = dbRowToExpense(rpcData[0]);
+        const updatedRow = dbRowToExpense(payload.expense);
         setExpenses((prev) => {
           const synced = prev.map((e) => (e.id === expenseId ? updatedRow : e));
           return synced;

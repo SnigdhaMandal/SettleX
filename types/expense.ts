@@ -13,6 +13,8 @@ export interface SplitShare {
   walletAddress?: string;
   amount: string;
   paid: boolean;
+  claimed?: boolean;
+  verified?: boolean;
   txHash?: string;
   paidBy?: string;
   markedAt?: string;

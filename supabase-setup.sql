@@ -1087,6 +1087,7 @@ BEGIN
             SELECT 1
             FROM pg_catalog.jsonb_array_elements(p_shares) AS s
             WHERE (COALESCE((s->>'paid')::boolean, false) = false)
+              AND COALESCE((s->>'claimed')::boolean, false) = false
               AND NULLIF(s->>'txHash', '') IS NOT NULL
         ) THEN
             RAISE EXCEPTION 'Shares must be unique, unpaid, transaction-free, and match non-payer members';
@@ -2372,6 +2373,9 @@ GRANT EXECUTE ON FUNCTION public.leave_trip(UUID) TO authenticated, anon;
 -- Safely patches a single element in the shares JSONB array using row-level locking
 -- (FOR UPDATE), preventing concurrent payments from overwriting each other, and
 -- cryptographically authenticating that only the share owner or creator can mark paid.
+-- Direct RPC call from authenticated clients cannot verify Stellar Horizon on its own,
+-- so it records an unverified claim (paid = false, claimed = true, verified = false).
+-- Verified payments go through mark_share_paid_verified() via /api/payment/mark-paid.
 CREATE OR REPLACE FUNCTION public.mark_share_paid(
     p_expense_id UUID,
     p_member_id TEXT,
@@ -2461,9 +2465,11 @@ BEGIN
             v_target_found := true;
             v_share_is_paid := COALESCE((v_share_elem->>'paid')::boolean, false);
             v_target_wallet := v_share_elem->>'walletAddress';
-            
-            -- Prevent re-marking an already-paid share (SX-028)
-            IF v_share_is_paid OR ((v_share_elem->>'txHash') IS NOT NULL AND (v_share_elem->>'txHash') <> '') THEN
+
+            -- Prevent re-marking an already-paid or already-claimed share (SX-028 & Issue #350)
+            IF v_share_is_paid
+               OR COALESCE((v_share_elem->>'claimed')::boolean, false)
+               OR ((v_share_elem->>'txHash') IS NOT NULL AND (v_share_elem->>'txHash') <> '') THEN
                 RAISE EXCEPTION 'Share is already marked as paid';
             END IF;
 
@@ -2497,24 +2503,29 @@ BEGIN
         RAISE EXCEPTION 'Not authorized to mark this share as paid';
     END IF;
 
-    -- Record payment globally (SX-028)
-    INSERT INTO public.payments (tx_hash, expense_id, member_id, paid_by_wallet, manual)
-    VALUES (p_tx_hash, p_expense_id, p_member_id, v_caller_wallet, v_is_manual);
-
     -- Set transaction-level GUC to allow trigger to permit share update via RPC (SX-026)
     PERFORM set_config('settlex.via_rpc', 'on', true);
 
-    -- Atomically transform the specific member share inside the JSONB array
-    SELECT 
+    -- Mark as an unverified claim (paid = false, claimed = true, verified = false)
+    -- until verified on Stellar Horizon by /api/payment/mark-paid (Issue #350).
+    SELECT
         pg_catalog.jsonb_agg(
-            CASE 
-                WHEN elem->>'memberId' = p_member_id THEN 
+            CASE
+                WHEN elem->>'memberId' = p_member_id THEN
                     pg_catalog.jsonb_set(
                         pg_catalog.jsonb_set(
                             pg_catalog.jsonb_set(
                                 pg_catalog.jsonb_set(
-                                    pg_catalog.jsonb_set(elem, '{paid}', 'true'::jsonb),
-                                    '{txHash}', 
+                                    pg_catalog.jsonb_set(
+                                        pg_catalog.jsonb_set(
+                                            pg_catalog.jsonb_set(elem, '{paid}', 'false'::jsonb),
+                                            '{claimed}',
+                                            'true'::jsonb
+                                        ),
+                                        '{verified}',
+                                        'false'::jsonb
+                                    ),
+                                    '{txHash}',
                                     pg_catalog.to_jsonb(p_tx_hash)
                                 ),
                                 '{paidBy}',
@@ -2526,11 +2537,228 @@ BEGIN
                         '{manual}',
                         pg_catalog.to_jsonb(v_is_manual)
                     )
-                ELSE elem 
+                ELSE elem
             END
         ),
         pg_catalog.bool_and(
-            CASE 
+            CASE
+                WHEN elem->>'memberId' = p_member_id THEN false
+                ELSE COALESCE((elem->>'paid')::boolean, false)
+            END
+        )
+    INTO v_updated_shares, v_settled
+    FROM pg_catalog.jsonb_array_elements(v_current_shares) AS elem;
+
+    RETURN QUERY
+    UPDATE public.expenses
+    SET
+        shares = v_updated_shares,
+        settled = COALESCE(v_settled, false),
+        version = COALESCE(version, 0) + 1,
+        updated_at = pg_catalog.now()
+    WHERE id = p_expense_id
+    RETURNING *;
+
+    -- Record payment globally (SX-028) after the update so validate_expense_update
+    -- checks prior payments without colliding with this same transaction's insert.
+    INSERT INTO public.payments (tx_hash, expense_id, member_id, paid_by_wallet, manual)
+    VALUES (p_tx_hash, p_expense_id, p_member_id, v_caller_wallet, v_is_manual);
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.mark_share_paid(UUID, TEXT, TEXT) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.mark_share_paid(UUID, TEXT, TEXT) TO authenticated;
+
+-- Server-only RPC invoked by /api/payment/mark-paid after verifying the
+-- transaction on Stellar Horizon (Issue #350).
+CREATE OR REPLACE FUNCTION public.mark_share_paid_verified(
+    p_expense_id UUID,
+    p_member_id TEXT,
+    p_tx_hash TEXT,
+    p_caller_wallet TEXT
+)
+RETURNS SETOF public.expenses
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+    v_caller_wallet TEXT;
+    v_creator_wallet TEXT;
+    v_current_shares JSONB;
+    v_current_members JSONB;
+    v_accepted_wallets TEXT[];
+    v_updated_shares JSONB;
+    v_settled BOOLEAN;
+    v_target_wallet TEXT;
+    v_is_authorized BOOLEAN := false;
+    v_is_manual BOOLEAN := false;
+    v_target_found BOOLEAN := false;
+    v_share_elem JSONB;
+    v_share_is_paid BOOLEAN := false;
+BEGIN
+    IF NOT (
+        pg_catalog.current_user = 'service_role'
+        OR COALESCE(
+            NULLIF(pg_catalog.current_setting('request.jwt.claims', true), '')::jsonb ->> 'role',
+            ''
+        ) = 'service_role'
+    ) THEN
+        RAISE EXCEPTION 'Not authorized';
+    END IF;
+
+    v_caller_wallet := NULLIF(p_caller_wallet, '');
+    IF v_caller_wallet IS NULL THEN
+        RAISE EXCEPTION 'Not authenticated';
+    END IF;
+
+    IF p_tx_hash IS NULL OR NOT (p_tx_hash ~ '^[0-9a-f]{64}$') THEN
+        RAISE EXCEPTION 'Valid transaction hash is required to mark a share as paid';
+    END IF;
+
+    IF EXISTS (
+        SELECT 1 FROM public.trip_settlements WHERE tx_hash = p_tx_hash
+    ) THEN
+        RAISE EXCEPTION 'Transaction hash already used on another payment';
+    END IF;
+
+    IF EXISTS (
+        SELECT 1 FROM public.payments
+        WHERE tx_hash = p_tx_hash
+          AND (expense_id <> p_expense_id OR member_id <> p_member_id)
+    ) THEN
+        RAISE EXCEPTION 'Transaction hash already used on another payment';
+    END IF;
+
+    IF EXISTS (
+        SELECT 1 FROM public.expenses e, pg_catalog.jsonb_array_elements(e.shares) AS s
+        WHERE (e.id <> p_expense_id OR s->>'memberId' <> p_member_id)
+          AND s->>'txHash' = p_tx_hash
+    ) THEN
+        RAISE EXCEPTION 'Transaction hash already used on another payment';
+    END IF;
+
+    -- Lock the expense row for update to eliminate race conditions
+    SELECT shares, members, created_by_wallet, accepted_wallets
+    INTO v_current_shares, v_current_members, v_creator_wallet, v_accepted_wallets
+    FROM public.expenses
+    WHERE id = p_expense_id
+    FOR UPDATE;
+
+    IF v_current_shares IS NULL THEN
+        RAISE EXCEPTION 'Expense not found';
+    END IF;
+
+    IF v_caller_wallet <> v_creator_wallet
+       AND NOT (v_caller_wallet = ANY(v_accepted_wallets))
+       AND NOT EXISTS (
+           SELECT 1 FROM public.trips t
+           WHERE p_expense_id::TEXT = ANY(t.expense_ids)
+             AND (
+                 v_caller_wallet = t.created_by_wallet
+                 OR (
+                     v_caller_wallet = ANY(t.member_wallets)
+                     AND v_caller_wallet = ANY(t.accepted_wallets)
+                 )
+             )
+       ) THEN
+        RAISE EXCEPTION 'Accept the expense invitation before recording a payment';
+    END IF;
+
+    IF EXISTS (
+        SELECT 1 FROM pg_catalog.jsonb_array_elements(v_current_shares) AS s
+        WHERE s->>'memberId' <> p_member_id
+          AND s->>'txHash' = p_tx_hash
+    ) THEN
+        RAISE EXCEPTION 'Transaction hash already used on another share';
+    END IF;
+
+    FOR v_share_elem IN SELECT * FROM pg_catalog.jsonb_array_elements(v_current_shares) LOOP
+        IF v_share_elem->>'memberId' = p_member_id THEN
+            v_target_found := true;
+            v_share_is_paid := COALESCE((v_share_elem->>'paid')::boolean, false);
+            v_target_wallet := v_share_elem->>'walletAddress';
+
+            IF v_share_is_paid THEN
+                RAISE EXCEPTION 'Share is already marked as paid';
+            END IF;
+
+            IF v_target_wallet IS NULL OR v_target_wallet = '' THEN
+                SELECT m->>'walletAddress' INTO v_target_wallet
+                FROM pg_catalog.jsonb_array_elements(v_current_members) AS m
+                WHERE m->>'id' = p_member_id;
+            END IF;
+
+            IF v_target_wallet = v_caller_wallet THEN
+                v_is_authorized := true;
+            END IF;
+        END IF;
+    END LOOP;
+
+    IF NOT v_target_found THEN
+        RAISE EXCEPTION 'Member share not found in expense';
+    END IF;
+
+    IF v_caller_wallet = v_creator_wallet THEN
+        v_is_authorized := true;
+        IF v_target_wallet IS NULL OR v_caller_wallet <> v_target_wallet THEN
+            v_is_manual := true;
+        END IF;
+    END IF;
+
+    IF NOT v_is_authorized THEN
+        RAISE EXCEPTION 'Not authorized to mark this share as paid';
+    END IF;
+
+    -- Clear any prior unverified claim row for this exact share so
+    -- validate_expense_update's global payments check passes cleanly, then
+    -- re-insert the verified payment record in the same transaction below.
+    DELETE FROM public.payments
+    WHERE tx_hash = p_tx_hash
+      AND expense_id = p_expense_id
+      AND member_id = p_member_id;
+
+    PERFORM pg_catalog.set_config('settlex.via_rpc', 'on', true);
+    PERFORM pg_catalog.set_config(
+        'request.jwt.claims',
+        pg_catalog.jsonb_build_object('role', 'authenticated', 'wallet_address', v_caller_wallet)::text,
+        true
+    );
+
+    SELECT
+        pg_catalog.jsonb_agg(
+            CASE
+                WHEN elem->>'memberId' = p_member_id THEN
+                    pg_catalog.jsonb_set(
+                        pg_catalog.jsonb_set(
+                            pg_catalog.jsonb_set(
+                                pg_catalog.jsonb_set(
+                                    pg_catalog.jsonb_set(
+                                        pg_catalog.jsonb_set(
+                                            pg_catalog.jsonb_set(elem, '{paid}', 'true'::jsonb),
+                                            '{claimed}',
+                                            'false'::jsonb
+                                        ),
+                                        '{verified}',
+                                        'true'::jsonb
+                                    ),
+                                    '{txHash}',
+                                    pg_catalog.to_jsonb(p_tx_hash)
+                                ),
+                                '{paidBy}',
+                                pg_catalog.to_jsonb(v_caller_wallet)
+                            ),
+                            '{markedAt}',
+                            pg_catalog.to_jsonb(pg_catalog.to_char(pg_catalog.now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'))
+                        ),
+                        '{manual}',
+                        pg_catalog.to_jsonb(v_is_manual)
+                    )
+                ELSE elem
+            END
+        ),
+        pg_catalog.bool_and(
+            CASE
                 WHEN elem->>'memberId' = p_member_id THEN true
                 ELSE COALESCE((elem->>'paid')::boolean, false)
             END
@@ -2540,18 +2768,21 @@ BEGIN
 
     RETURN QUERY
     UPDATE public.expenses
-    SET 
+    SET
         shares = v_updated_shares,
         settled = COALESCE(v_settled, false),
         version = COALESCE(version, 0) + 1,
         updated_at = pg_catalog.now()
     WHERE id = p_expense_id
     RETURNING *;
+
+    INSERT INTO public.payments (tx_hash, expense_id, member_id, paid_by_wallet, manual)
+    VALUES (p_tx_hash, p_expense_id, p_member_id, v_caller_wallet, v_is_manual);
 END;
 $$;
 
-REVOKE ALL ON FUNCTION public.mark_share_paid(UUID, TEXT, TEXT) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.mark_share_paid(UUID, TEXT, TEXT) TO authenticated;
+REVOKE ALL ON FUNCTION public.mark_share_paid_verified(UUID, TEXT, TEXT, TEXT) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.mark_share_paid_verified(UUID, TEXT, TEXT, TEXT) TO service_role;
 
 -- Adds an expense to a trip through an authorized RPC, validating that:
 -- 1. The trip is not settled

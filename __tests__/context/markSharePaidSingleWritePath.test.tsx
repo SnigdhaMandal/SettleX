@@ -65,10 +65,16 @@ function baseRow() {
   };
 }
 
-/** Every write the provider attempts outside the RPC. */
+/** Every write the provider attempts outside the server route. */
 let directWrites: { table: string; op: string; payload?: unknown }[] = [];
-let rpcResult: { data: unknown; error: unknown };
-const rpc = jest.fn(async () => rpcResult);
+let markPaidResponse: { ok: boolean; status: number; body: unknown };
+const originalFetch = global.fetch;
+const mockFetch = jest.fn(async () => ({
+  ok: markPaidResponse.ok,
+  status: markPaidResponse.status,
+  json: async () => markPaidResponse.body,
+}));
+const rpc = jest.fn(async () => ({ data: null, error: null }));
 
 function makeClient() {
   return {
@@ -113,7 +119,9 @@ beforeEach(async () => {
   localStorage.clear();
   directWrites = [];
   rpc.mockClear();
-  rpcResult = { data: null, error: null };
+  mockFetch.mockClear();
+  global.fetch = mockFetch as unknown as typeof fetch;
+  markPaidResponse = { ok: false, status: 500, body: { error: "Unexpected error" } };
 
   const client = makeClient();
   getAuthenticatedClient.mockResolvedValue(client);
@@ -125,6 +133,10 @@ beforeEach(async () => {
     </ExpenseProvider>,
   );
   await waitFor(() => expect(screen.getByTestId("titles").textContent).toBe("Team Dinner"));
+});
+
+afterEach(() => {
+  global.fetch = originalFetch;
 });
 
 async function markExpectingRejection(): Promise<Error> {
@@ -140,22 +152,28 @@ async function markExpectingRejection(): Promise<Error> {
   return caught as Error;
 }
 
-describe("markSharePaid single write path (Issue #206)", () => {
+describe("markSharePaid single write path (Issues #206, #350)", () => {
   it.each([
     "Not authorized to mark this share as paid",
     "Transaction hash already used on another share",
     "Share is already marked as paid",
-    "Accept the expense invitation before recording a payment",
-  ])("surfaces the RPC rejection %p and issues no direct UPDATE", async (rejection) => {
-    rpcResult = { data: null, error: { message: rejection, code: "P0001" } };
+    "Transaction not found on Stellar Horizon.",
+  ])("surfaces the server rejection %p and issues no direct UPDATE", async (rejection) => {
+    markPaidResponse = { ok: false, status: 422, body: { error: rejection } };
 
     const err = await markExpectingRejection();
 
-    expect(rpc).toHaveBeenCalledWith("mark_share_paid", {
-      p_expense_id: "exp-1",
-      p_member_id: "m2",
-      p_tx_hash: TX_HASH,
-    });
+    expect(mockFetch).toHaveBeenCalledWith(
+      "/api/payment/mark-paid",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({
+          expenseId: "exp-1",
+          memberId: "m2",
+          txHash: TX_HASH,
+        }),
+      }),
+    );
     expect(directWrites).toEqual([]);
     expect(err.message).toBe(rejection);
     // The optimistic update is rolled back.
@@ -163,9 +181,10 @@ describe("markSharePaid single write path (Issue #206)", () => {
   });
 
   it("does not fall back to an unguarded update when the error mentions 'version'", async () => {
-    rpcResult = {
-      data: null,
-      error: { message: 'column "version" of relation "expenses" does not exist', code: "42703" },
+    markPaidResponse = {
+      ok: false,
+      status: 500,
+      body: { error: 'column "version" of relation "expenses" does not exist' },
     };
 
     const err = await markExpectingRejection();
@@ -175,10 +194,11 @@ describe("markSharePaid single write path (Issue #206)", () => {
     expect(err.message).toBe(GENERIC_USER_MESSAGE);
   });
 
-  it("does not fall back when the RPC itself is unavailable", async () => {
-    rpcResult = {
-      data: null,
-      error: { message: "Could not find the function public.mark_share_paid in the schema cache", code: "PGRST202" },
+  it("does not fall back when the server route is unavailable", async () => {
+    markPaidResponse = {
+      ok: false,
+      status: 503,
+      body: { error: "Could not find the function public.mark_share_paid in the schema cache" },
     };
 
     const err = await markExpectingRejection();
@@ -187,8 +207,8 @@ describe("markSharePaid single write path (Issue #206)", () => {
     expect(err.message).toBe(GENERIC_USER_MESSAGE);
   });
 
-  it("treats an empty RPC result as a failure rather than writing directly", async () => {
-    rpcResult = { data: [], error: null };
+  it("treats an empty server response as a failure rather than writing directly", async () => {
+    markPaidResponse = { ok: true, status: 200, body: {} };
 
     const err = await markExpectingRejection();
 
@@ -197,17 +217,23 @@ describe("markSharePaid single write path (Issue #206)", () => {
     expect(bobShare().paid).toBe(false);
   });
 
-  it("applies the row returned by the RPC on success, with no direct write", async () => {
+  it("applies the row returned by the server route on success, with no direct write", async () => {
     const row = baseRow();
-    row.shares[1] = { ...row.shares[1], paid: true, txHash: TX_HASH } as typeof row.shares[1];
-    rpcResult = { data: [row], error: null };
+    row.shares[1] = {
+      ...row.shares[1],
+      paid: true,
+      verified: true,
+      claimed: false,
+      txHash: TX_HASH,
+    } as typeof row.shares[1];
+    markPaidResponse = { ok: true, status: 200, body: { expense: row } };
 
     await act(async () => {
       await ctx.markSharePaid("exp-1", "m2", TX_HASH);
     });
 
-    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(mockFetch).toHaveBeenCalledTimes(1);
     expect(directWrites).toEqual([]);
-    expect(bobShare()).toMatchObject({ paid: true, txHash: TX_HASH });
+    expect(bobShare()).toMatchObject({ paid: true, verified: true, claimed: false, txHash: TX_HASH });
   });
 });

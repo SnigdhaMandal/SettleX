@@ -119,11 +119,16 @@ export function PaymentRow({
     creditorWallet: payerWalletAddress,
   });
 
-  const settled = share.paid || Boolean(netSettled);
+  const isPaidVerified = Boolean(share.paid && share.verified !== false);
+  const isClaimedUnverified =
+    Boolean(!share.paid && (share.claimed || share.txHash)) ||
+    Boolean(share.paid && share.verified === false);
 
-  // Someone other than the share owner marked this as paid
+  const settled = isPaidVerified || Boolean(netSettled);
+
+  // Someone other than the share owner marked this as paid/claimed
   const isMarkedByOther = Boolean(
-    share.paid &&
+    (isPaidVerified || isClaimedUnverified) &&
       share.paidBy &&
       (!share.walletAddress ||
         share.paidBy.toUpperCase() !== share.walletAddress.toUpperCase())
@@ -171,7 +176,7 @@ export function PaymentRow({
                   <ExternalLink size={9} />
                 </a>
               )}
-              {share.paid && isMarkedByOther && share.paidBy && (
+              {(isPaidVerified || isClaimedUnverified) && isMarkedByOther && share.paidBy && (
                 <p
                   className="text-[11px] text-[#666] flex items-center gap-1 mt-0.5"
                   title={
@@ -194,10 +199,13 @@ export function PaymentRow({
                   </a>
                 </p>
               )}
-              {share.paid && share.txHash && (
+              {(isPaidVerified || isClaimedUnverified) && share.txHash && (
                 <button
                   onClick={() => setShowReceipt(true)}
-                  className="flex items-center gap-1 text-[11px] text-[#2D6600] hover:underline"
+                  className={cn(
+                    "flex items-center gap-1 text-[11px] hover:underline",
+                    isClaimedUnverified ? "text-[#92400E]" : "text-[#2D6600]"
+                  )}
                 >
                   <ReceiptIcon size={9} />
                   View receipt
@@ -212,15 +220,37 @@ export function PaymentRow({
               <span className="text-[10px] font-normal text-[#888]">XLM</span>
             </span>
 
-            {share.paid ? (
+            {isPaidVerified ? (
               <div className="flex items-center gap-1.5">
                 {share.manual && (
                   <span className="inline-flex items-center text-[10px] font-semibold text-[#D97706] bg-[#FEF3C7] border border-[#FDE68A] px-1.5 py-0.5 rounded">
                     Manual
                   </span>
                 )}
+                {share.verified === true && (
+                  <span
+                    className="inline-flex items-center text-[10px] font-semibold text-[#2D6600] bg-[#ECFCCB] border border-[#BEF264] px-1.5 py-0.5 rounded"
+                    title="Verified on Stellar Horizon"
+                  >
+                    Verified
+                  </span>
+                )}
                 <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 bg-[#B9FF66]/30 text-[#2D6600] rounded-full">
                   ✓ Paid
+                </span>
+              </div>
+            ) : isClaimedUnverified ? (
+              <div className="flex items-center gap-1.5">
+                {share.manual && (
+                  <span className="inline-flex items-center text-[10px] font-semibold text-[#D97706] bg-[#FEF3C7] border border-[#FDE68A] px-1.5 py-0.5 rounded">
+                    Manual
+                  </span>
+                )}
+                <span
+                  className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 bg-[#FEF3C7] text-[#92400E] border border-[#FDE68A] rounded-full"
+                  title="Payment has been claimed but not yet verified on Stellar Horizon"
+                >
+                  Claimed
                 </span>
               </div>
             ) : netSettled ? (
@@ -253,7 +283,7 @@ export function PaymentRow({
         </div>
 
         {/* QR sends funds to the bill payer, not the share owner */}
-        {!share.paid && !hasPendingPayment && isMyRow && payerWalletAddress && memo && (
+        {!isPaidVerified && !hasPendingPayment && isMyRow && payerWalletAddress && memo && (
           <div className="pl-11 flex flex-col gap-2">
             <QRToggle
               data={{ destination: payerWalletAddress, amount: share.amount, memo }}
@@ -268,7 +298,7 @@ export function PaymentRow({
         )}
       </motion.div>
 
-      {share.paid && share.txHash && (
+      {(isPaidVerified || isClaimedUnverified) && share.txHash && (
         <ReceiptModal
           open={showReceipt}
           onClose={() => setShowReceipt(false)}

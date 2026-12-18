@@ -462,6 +462,15 @@ export type Database = {
         };
         Returns: Database["public"]["Tables"]["expenses"]["Row"][];
       };
+      mark_share_paid_verified: {
+        Args: {
+          p_expense_id: string;
+          p_member_id: string;
+          p_tx_hash: string;
+          p_caller_wallet: string;
+        };
+        Returns: Database["public"]["Tables"]["expenses"]["Row"][];
+      };
       record_trip_settlement: {
         Args: {
           p_trip_id: string;

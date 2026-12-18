@@ -84,7 +84,12 @@ export function parseExpenseRow(row: unknown): Expense {
       paid: typeof share.paid === "boolean" ? share.paid : (() => {
         throw new Error("Invalid value for shares[].paid: expected boolean.");
       })(),
+      ...(typeof share.claimed === "boolean" ? { claimed: share.claimed } : {}),
+      ...(typeof share.verified === "boolean" ? { verified: share.verified } : {}),
       txHash: asOptionalString(share.txHash, "shares[].txHash"),
+      ...(share.paidBy != null ? { paidBy: asOptionalString(share.paidBy, "shares[].paidBy") } : {}),
+      ...(share.markedAt != null ? { markedAt: asOptionalString(share.markedAt, "shares[].markedAt") } : {}),
+      ...(typeof share.manual === "boolean" ? { manual: share.manual } : {}),
     })),
     createdAt: asString(row.created_at, "created_at"),
     settled: asBoolean(row.settled, "settled"),

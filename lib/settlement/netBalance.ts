@@ -74,7 +74,7 @@ function forEachOpenShare(
       const isPaidOnChain =
         share.walletAddress &&
         attestedOnChainSet.has(`${expense.id}-${share.walletAddress.toLowerCase()}`);
-      if (share.paid || isPaidOnChain) continue;
+      if ((share.paid && share.verified !== false) || isPaidOnChain) continue;
 
       fn(expense, share, payer);
     }

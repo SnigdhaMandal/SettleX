@@ -45,7 +45,9 @@ export function SplitCalculator({
   const splitTotalStroops = shares.reduce((s, x) => {
     try { return s + xlmToStroops(x.amount || "0"); } catch { return s; }
   }, 0n);
-  const paidCount = shares.filter((s) => s.paid || netSettledShares?.has(s.memberId)).length;
+  const paidCount = shares.filter(
+    (s) => (s.paid && s.verified !== false) || netSettledShares?.has(s.memberId)
+  ).length;
 
   if (shares.length === 0) {
     return (
@@ -98,7 +100,7 @@ export function SplitCalculator({
             onReconcileQr={disablePay ? undefined : onReconcileQr}
             isPaying={payingShareId === share.memberId}
             hasPendingPayment={pendingShareIds?.includes(share.memberId) ?? false}
-            netSettled={share.paid ? undefined : netSettledShares?.get(share.memberId)}
+            netSettled={share.paid && share.verified !== false ? undefined : netSettledShares?.get(share.memberId)}
             connectedWalletAddress={connectedWalletAddress}
             payerWalletAddress={payerWalletAddress}
           />
