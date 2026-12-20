@@ -1330,8 +1330,12 @@ DECLARE
     v_via_rpc BOOLEAN := false;
     v_via_trip_sync BOOLEAN := false;
 BEGIN
+    IF OLD.settled AND NEW.shares IS DISTINCT FROM OLD.shares THEN
+        RAISE EXCEPTION 'Cannot modify shares on a settled expense';
+    END IF;
+
     v_caller := public.settlex_wallet();
-    
+
     -- If executed without a verified wallet in an authenticated PostgREST request, reject
     IF v_caller IS NULL THEN
         IF current_setting('request.jwt.claims', true) IS NOT NULL AND current_setting('request.jwt.claims', true) <> '' THEN
@@ -1651,6 +1655,13 @@ BEGIN
         END IF;
     END IF;
 
+    -- Only the nested trip close can settle unpaid shares. A direct
+    -- expense update still needs every individual share to be paid.
+    IF NEW.settled AND NOT OLD.settled AND pg_trigger_depth() = 2
+       AND NEW.shares = OLD.shares THEN
+        RETURN NEW;
+    END IF;
+
     -- Validate settled consistency for ALL callers (SX-026)
     IF NEW.settled IS DISTINCT FROM OLD.settled THEN
         FOR v_share_elem IN SELECT * FROM jsonb_array_elements(NEW.shares) LOOP
@@ -1683,7 +1694,7 @@ AS $$
 DECLARE
     v_caller TEXT;
     v_is_creator BOOLEAN;
-    v_unsettled_count INTEGER;
+    v_expense_ids UUID[];
     v_expected_wallets TEXT[];
 BEGIN
     v_caller := public.settlex_wallet();
@@ -1900,17 +1911,43 @@ BEGIN
                 RAISE EXCEPTION 'Invalid expense ID in trip: must be a valid UUID';
             END IF;
 
-            IF cardinality(NEW.expense_ids) > 0 THEN
-                SELECT count(*)
-                INTO v_unsettled_count
-                FROM public.expenses e
-                WHERE e.id::TEXT = ANY(NEW.expense_ids)
-                  AND e.settled = false;
+            -- The trip row serializes settlement inserts. Lock expenses in a
+            -- consistent order before checking balances and closing them.
+            SELECT array_agg(id) INTO v_expense_ids FROM (
+                SELECT e.id FROM public.expenses e
+                WHERE e.id::text = ANY(NEW.expense_ids)
+                   OR EXISTS (SELECT 1 FROM public.trip_expenses te
+                              WHERE te.trip_id = NEW.id AND te.expense_id = e.id)
+                ORDER BY e.id FOR UPDATE
+            ) locked;
 
-                IF v_unsettled_count > 0 THEN
-                    RAISE EXCEPTION 'Cannot settle trip while linked expenses remain unsettled';
-                END IF;
+            IF EXISTS (
+                WITH debts AS (
+                    SELECT coalesce(nullif(s->>'walletAddress', ''), s->>'memberId') AS debtor,
+                           coalesce((SELECT nullif(m->>'walletAddress', '') FROM jsonb_array_elements(e.members) m
+                                     WHERE m->>'id' = e.paid_by_member_id), e.paid_by_member_id) AS creditor,
+                           round((s->>'amount')::numeric * 10000000) AS stroops
+                    FROM public.expenses e CROSS JOIN LATERAL jsonb_array_elements(e.shares) s
+                    WHERE e.id = ANY(v_expense_ids)
+                      AND s->>'memberId' <> e.paid_by_member_id
+                      AND NOT coalesce((s->>'paid')::boolean, false)
+                ), transfers AS (
+                    SELECT from_wallet, to_wallet, round(amount::numeric * 10000000) AS stroops
+                    FROM public.trip_settlements WHERE trip_id = NEW.id
+                ), deltas(member_id, delta) AS (
+                    SELECT debtor, -stroops FROM debts UNION ALL
+                    SELECT creditor, stroops FROM debts UNION ALL
+                    SELECT from_wallet, stroops FROM transfers UNION ALL
+                    SELECT to_wallet, -stroops FROM transfers
+                )
+                SELECT 1 FROM deltas GROUP BY member_id HAVING sum(delta) <> 0
+            ) THEN
+                RAISE EXCEPTION 'Cannot settle trip while linked expenses remain unsettled';
             END IF;
+
+            -- Preserve gross shares and hashes for the settlement ledger.
+            UPDATE public.expenses SET settled = true, version = version + 1
+            WHERE id = ANY(v_expense_ids) AND NOT settled;
         END IF;
     END IF;
 
