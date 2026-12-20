@@ -735,6 +735,7 @@ export function SettlementSummary({
           index={i}
           tripId={trip.id}
           recordedTxHashes={recordedTxHashes}
+          disablePay={disablePay}
           onSettlementRecorded={onSettlementRecorded}
           onSettlementsStale={onSettlementsStale}
           onReceiptFailed={addReceipt}
