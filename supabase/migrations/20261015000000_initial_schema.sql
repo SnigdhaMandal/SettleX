@@ -113,7 +113,7 @@ BEGIN
     RETURN EXISTS (
         SELECT 1 FROM public.auth_revocations
         WHERE wallet_address = p_wallet_address
-          AND p_iat < pg_catalog.extract(epoch from revoked_before)::BIGINT
+          AND p_iat < EXTRACT(epoch from revoked_before)::BIGINT
     );
 END;
 $$;

@@ -1136,7 +1136,7 @@ BEGIN
 
     allowed := false;
     remaining := 0;
-    retry_after := pg_catalog.ceil(pg_catalog.extract(epoch from (v_bucket_start + v_window - v_now)))::INTEGER;
+    retry_after := pg_catalog.ceil(EXTRACT(epoch from (v_bucket_start + v_window - v_now)))::INTEGER;
     RETURN NEXT;
     RETURN;
 END;
