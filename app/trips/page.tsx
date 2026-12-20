@@ -48,7 +48,7 @@ function EmptyState({ onNew }: { onNew: () => void }) {
 // ─── Page ─────────────────────────────────────────────────────────────────────
 
 export default function TripsPage() {
-  const { trips, addTrip, deleteTrip } = useTrip();
+  const { trips, addTrip, updateTrip, deleteTrip } = useTrip();
   const { expenses } = useExpense();
   const { publicKey } = useWallet();
   const { user } = useAuth();
@@ -71,6 +71,7 @@ export default function TripsPage() {
     try {
       await addTrip(trip);
       toastSuccess("Trip created!", `"${trip.name}" is ready.`);
+      setShowArchived(false);
       setShowForm(false);
     } catch (err: any) {
       const msg: string = err?.message || "";
@@ -83,6 +84,18 @@ export default function TripsPage() {
       }
     } finally {
       setCreating(false);
+    }
+  };
+
+  const [showArchived, setShowArchived] = useState(false);
+  const visibleTrips = trips.filter((trip) => Boolean(trip.archived) === showArchived);
+
+  const handleArchive = async (id: string, archived: boolean) => {
+    try {
+      await updateTrip(id, { archived });
+      toastSuccess(archived ? "Trip archived" : "Trip restored", "All expenses and transfers are preserved.");
+    } catch {
+      toastError("Could not update trip", "Please refresh and try again.");
     }
   };
 
@@ -140,13 +153,23 @@ export default function TripsPage() {
             )}
           </div>
 
-          {/* List or empty */}
+          {trips.length > 0 && (
+            <button
+              className="mb-4 text-sm font-semibold underline"
+              onClick={() => setShowArchived((value) => !value)}
+            >
+              {showArchived ? "Show active trips" : "Show archived trips"}
+            </button>
+          )}
+          {trips.length > 0 && visibleTrips.length === 0 && (
+            <p className="text-sm text-[#555]">{showArchived ? "No archived trips." : "No active trips."}</p>
+          )}
           {trips.length === 0 ? (
             <EmptyState onNew={() => setShowForm(true)} />
           ) : (
             <div className="space-y-3">
               <AnimatePresence mode="popLayout">
-                {trips.map((trip, i) => {
+                {visibleTrips.map((trip, i) => {
                   const tripExpenses = expenses.filter((e) =>
                     trip.expenseIds.includes(e.id)
                   );
@@ -164,6 +187,7 @@ export default function TripsPage() {
                       expenseCount={tripExpenses.length}
                       totalXLM={stroopsToXlm(totalStroops)}
                       currentUserPublicKey={publicKey}
+                      onArchive={handleArchive}
                       onDelete={handleDeleteTrip}
                       index={i}
                     />

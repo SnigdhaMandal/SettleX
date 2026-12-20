@@ -12,6 +12,7 @@ interface TripCardProps {
   expenseCount?: number;
   totalXLM?: number | string | bigint;
   currentUserPublicKey?: string | null;
+  onArchive?: (id: string, archived: boolean) => void;
   onDelete: (id: string) => void;
   index?: number;
 }
@@ -21,6 +22,7 @@ export function TripCard({
   expenseCount = 0,
   totalXLM = 0,
   currentUserPublicKey,
+  onArchive,
   onDelete,
   index = 0,
 }: TripCardProps) {
@@ -93,7 +95,15 @@ export function TripCard({
 
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-4 py-3 border-t border-[#F5F5F5]">
         <span className="text-[10px] text-[#BBB]">{createdAt}</span>
-        {isOwner && (
+        {isOwner && onArchive && (
+          <button
+            className="ml-auto text-xs font-semibold text-[#555] hover:underline"
+            onClick={() => onArchive(trip.id, !trip.archived)}
+          >
+            {trip.archived ? "Restore" : "Archive"}
+          </button>
+        )}
+        {isOwner && !trip.settled && !trip.archived && (
           confirmDelete ? (
             <div className="flex flex-col sm:flex-row sm:items-center gap-2 px-3 py-2 rounded-xl bg-red-50 border border-red-200">
               <p className="text-xs text-red-600 font-medium break-words">

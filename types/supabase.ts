@@ -106,6 +106,7 @@ export type Database = {
           created_at: string;
           updated_at: string;
           settled: boolean;
+          archived?: boolean;
           version: number;
           created_by_wallet: string;
           member_wallets: string[];
@@ -121,6 +122,7 @@ export type Database = {
           created_at?: string;
           updated_at?: string;
           settled?: boolean;
+          archived?: boolean;
           version?: number;
           created_by_wallet: string;
           member_wallets?: string[];
@@ -136,6 +138,7 @@ export type Database = {
           created_at?: string;
           updated_at?: string;
           settled?: boolean;
+          archived?: boolean;
           version?: number;
           created_by_wallet?: string;
           member_wallets?: string[];
