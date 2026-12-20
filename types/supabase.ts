@@ -454,6 +454,19 @@ export type Database = {
         };
         Returns: undefined;
       };
+      update_expense: {
+        Args: {
+          p_expense_id: string;
+          p_version: number;
+          p_title: string;
+          p_description: string;
+          p_total_amount: string;
+          p_split_mode: string;
+          p_paid_by_member_id: string;
+          p_members: Json;
+        };
+        Returns: Database["public"]["Tables"]["expenses"]["Row"][];
+      };
       mark_share_paid: {
         Args: {
           p_expense_id: string;

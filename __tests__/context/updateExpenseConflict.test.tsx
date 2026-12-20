@@ -63,58 +63,27 @@ function baseRow() {
   };
 }
 
-/**
- * Minimal Supabase stand-in. `update()` honours an `.eq("version", n)`
- * predicate the way Postgres would: no match, no rows, no write.
- */
+// Simulate the RPC's row lock and version predicate.
 function makeClient() {
   return {
+    rpc: async (name: string, args: Record<string, unknown>) => {
+      expect(name).toBe("update_expense");
+      expect(args).not.toHaveProperty("p_shares");
+      concurrentWriter?.();
+      concurrentWriter = null;
+      updatePayloads.push(args);
+      if (args.p_version !== dbRow.version) return { data: [], error: null };
+      dbRow.title = args.p_title;
+      dbRow.version = Number(dbRow.version) + 1;
+      return { data: [{ ...dbRow }], error: null };
+    },
     from: () => {
-      const filters: Record<string, unknown> = {};
-      const builder: Record<string, unknown> = {
+      const builder = {
         select: () => builder,
-        insert: () => builder,
-        delete: () => builder,
-        update: (payload: Record<string, unknown>) => {
-          builder.__payload = payload;
-          builder.__isUpdate = true;
-          // Another client commits between our read and our write.
-          if (concurrentWriter) {
-            concurrentWriter();
-            concurrentWriter = null;
-          }
-          return builder;
-        },
-        eq: (col: string, val: unknown) => {
-          filters[col] = val;
-          return builder;
-        },
+        eq: () => builder,
         single: async () => ({ data: { ...dbRow }, error: null }),
-        order: () => builder,
-        then: undefined,
+        order: async () => ({ data: [{ ...dbRow }], error: null }),
       };
-
-      // Awaiting the builder resolves the query.
-      (builder as { then: unknown }).then = (
-        resolve: (value: { data: unknown; error: unknown }) => void,
-      ) => {
-        if (!builder.__isUpdate) {
-          resolve({ data: [{ ...dbRow }], error: null });
-          return;
-        }
-
-        const payload = builder.__payload as Record<string, unknown>;
-        updatePayloads.push(payload);
-
-        if ("version" in filters && filters.version !== dbRow.version) {
-          resolve({ data: [], error: null }); // predicate missed
-          return;
-        }
-
-        Object.assign(dbRow, payload);
-        resolve({ data: [{ ...dbRow }], error: null });
-      };
-
       return builder;
     },
     channel: () => {
@@ -159,8 +128,20 @@ describe("updateExpense concurrency", () => {
       await ctx.updateExpense("exp-1", { title: "Renamed" });
     });
 
-    expect(updatePayloads[0].version).toBe(2);
+    expect(updatePayloads[0].p_version).toBe(1);
     expect(dbRow.title).toBe("Renamed");
+  });
+
+  it("uses the version captured by the form even after a refresh", async () => {
+    let thrown: unknown;
+    await act(async () => {
+      await ctx.updateExpense("exp-1", { title: "Latest" });
+    });
+    await act(async () => {
+      thrown = await ctx.updateExpense("exp-1", { title: "Stale", version: 1 }).catch((e: unknown) => e);
+    });
+    expect((thrown as Error).message).toMatch(/changed by someone else/i);
+    expect(dbRow.title).toBe("Latest");
   });
 
   it("does not clobber a share settled by a concurrent writer", async () => {
@@ -210,7 +191,7 @@ describe("updateExpense concurrency", () => {
     });
 
     // Second write guarded on v2 (not a stale v1) and landed.
-    expect(updatePayloads[1].version).toBe(3);
+    expect(updatePayloads[1].p_version).toBe(2);
     expect(dbRow.title).toBe("Second");
   });
 });

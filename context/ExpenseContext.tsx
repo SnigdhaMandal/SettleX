@@ -408,53 +408,22 @@ export function ExpenseProvider({ children }: { children: React.ReactNode }) {
   const updateExpense = useCallback(
     async (id: string, updates: Partial<Expense>) => {
       const current = expenses.find((e) => e.id === id);
-      if (!current) return;
-
-      const cacheKey = publicKey ? getWalletScopedKey(LS_EXPENSES, publicKey) : LS_EXPENSES;
+      if (!current) throw new Error("Expense is no longer available.");
       const merged = { ...current, ...updates };
-
-      // Optimistic update
-      setExpenses((prev) => {
-        const updated = prev.map((e) => (e.id === id ? merged : e));
-        return updated;
-      });
 
       try {
         const client = await getClient();
-
-        // Build partial update payload containing only mutable fields.
-        // Never send created_by_wallet, created_at, or id in an UPDATE.
-        const dbUpdates: Database["public"]["Tables"]["expenses"]["Update"] = {};
-        if (updates.title !== undefined) dbUpdates.title = updates.title;
-        if (updates.description !== undefined) dbUpdates.description = updates.description ?? null;
-        if (updates.totalAmount !== undefined) dbUpdates.total_amount = updates.totalAmount;
-        if (updates.currency !== undefined) dbUpdates.currency = updates.currency;
-        if (updates.splitMode !== undefined) dbUpdates.split_mode = updates.splitMode;
-        if (updates.paidByMemberId !== undefined) dbUpdates.paid_by_member_id = updates.paidByMemberId;
-        if (updates.members !== undefined) {
-          dbUpdates.members = updates.members as unknown as Json;
-          const memberWallets = updates.members
-            .map((m) => m.walletAddress)
-            .filter((addr): addr is string => !!addr);
-          dbUpdates.member_wallets = memberWallets;
-        }
-        if (updates.shares !== undefined) dbUpdates.shares = updates.shares as unknown as Json;
-        if (updates.settled !== undefined) dbUpdates.settled = updates.settled;
-
-        // Guard the write with the version we based `merged` on. Without this
-        // predicate two concurrent editors both read v1, both write, and the
-        // later write silently discards the earlier one -- including a share
-        // someone just settled on-chain, which would resurface a Pay button for
-        // a payment that already happened.
-        const baseVersion = current.version ?? 1;
-        dbUpdates.version = baseVersion + 1;
-
-        const { data, error } = await client
-          .from("expenses")
-          .update(dbUpdates)
-          .eq("id", id)
-          .eq("version", baseVersion)
-          .select("*");
+        // Use the version when editing began, even if polling loaded a newer row.
+        const { data, error } = await client.rpc("update_expense", {
+          p_expense_id: id,
+          p_version: updates.version ?? current.version ?? 1,
+          p_title: merged.title,
+          p_description: merged.description ?? "",
+          p_total_amount: merged.totalAmount,
+          p_split_mode: merged.splitMode,
+          p_paid_by_member_id: merged.paidByMemberId,
+          p_members: merged.members as unknown as Json,
+        });
 
         if (error) throw error;
 
@@ -478,7 +447,7 @@ export function ExpenseProvider({ children }: { children: React.ReactNode }) {
 
           throw new ExpenseConflictError(
             "This expense was changed by someone else while you were editing. " +
-              "Your view has been refreshed — please reapply your change.",
+              "Reopen the editor to review the latest version before trying again.",
           );
         }
 
@@ -493,19 +462,10 @@ export function ExpenseProvider({ children }: { children: React.ReactNode }) {
         reportError("expense.update_failed", err, {
           fields: { expenseId: id, ...supabaseErrorFields(err) },
         });
-        // A conflict already replaced local state with the winning row. Rolling
-        // back to `current` here would overwrite it with the very stale copy
-        // this guard exists to reject.
-        if (!(err instanceof ExpenseConflictError)) {
-          setExpenses((prev) => {
-            const rolled = prev.map((e) => (e.id === id ? current : e));
-            return rolled;
-          });
-        }
         throw err;
       }
     },
-    [expenses, getClient, publicKey]
+    [expenses, getClient]
   );
 
   const deleteExpense = useCallback(
