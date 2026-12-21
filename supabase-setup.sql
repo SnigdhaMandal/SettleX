@@ -2248,6 +2248,10 @@ BEGIN
         RAISE EXCEPTION 'Only trip creator can delete trip';
     END IF;
 
+    IF EXISTS (SELECT 1 FROM public.trip_settlements WHERE trip_id = OLD.id) THEN
+        RAISE EXCEPTION 'This trip has recorded transfers. Archive it instead to keep the payment history.';
+    END IF;
+
     -- Deleting a trip with paid shares or settled status is strictly forbidden
     IF OLD.settled THEN
         RAISE EXCEPTION 'Cannot delete a settled trip';
@@ -3649,7 +3653,7 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON public.pending_payments TO authenticated
 
 CREATE TABLE IF NOT EXISTS public.trip_settlements (
     id             UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
-    trip_id        UUID        NOT NULL REFERENCES public.trips(id) ON DELETE CASCADE,
+    trip_id        UUID        NOT NULL REFERENCES public.trips(id) ON DELETE RESTRICT,
     from_member_id TEXT        NOT NULL,
     to_member_id   TEXT        NOT NULL,
     from_wallet    TEXT        NOT NULL,
@@ -4061,3 +4065,29 @@ CREATE TRIGGER pending_settlements_clear_on_record
     FOR EACH ROW EXECUTE FUNCTION public.pending_settlements_clear_on_record();
 
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.pending_settlements TO authenticated;
+
+-- Retain the ledger even if a future cleanup path bypasses the friendly error.
+ALTER TABLE public.trip_settlements
+    DROP CONSTRAINT IF EXISTS trip_settlements_trip_id_fkey,
+    ADD CONSTRAINT trip_settlements_trip_id_fkey FOREIGN KEY (trip_id)
+        REFERENCES public.trips(id) ON DELETE RESTRICT;
+
+ALTER TABLE public.trips ADD COLUMN IF NOT EXISTS archived boolean NOT NULL DEFAULT false;
+
+CREATE OR REPLACE FUNCTION public.validate_trip_archive()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = ''
+AS $$
+BEGIN
+    IF public.settlex_wallet() IS DISTINCT FROM OLD.created_by_wallet THEN
+        RAISE EXCEPTION 'Only the trip creator can archive or restore a trip';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS validate_trip_archive ON public.trips;
+CREATE TRIGGER validate_trip_archive BEFORE UPDATE OF archived ON public.trips
+FOR EACH ROW WHEN (OLD.archived IS DISTINCT FROM NEW.archived)
+EXECUTE FUNCTION public.validate_trip_archive();

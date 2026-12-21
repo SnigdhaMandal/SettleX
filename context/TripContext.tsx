@@ -417,6 +417,7 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
           dbUpdates.member_wallets = memberWallets;
         }
         if (updates.expenseIds !== undefined) dbUpdates.expense_ids = updates.expenseIds;
+        if (updates.archived !== undefined) dbUpdates.archived = updates.archived;
         if (updates.settled !== undefined) dbUpdates.settled = updates.settled;
 
         // Guard the write with the version we based `merged` on.

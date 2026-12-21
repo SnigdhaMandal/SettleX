@@ -126,6 +126,7 @@ export function parseTripRow(row: unknown): Trip {
       walletAddress: asOptionalString(member.walletAddress, "members[].walletAddress"),
       weight: asOptionalFiniteNumber(member.weight, "members[].weight"),
     })),
+    ...(row.archived != null ? { archived: asBoolean(row.archived, "archived") } : {}),
     expenseIds: asStringArray(row.expense_ids, "expense_ids"),
     createdAt: asString(row.created_at, "created_at"),
     createdByWallet: asString(row.created_by_wallet, "created_by_wallet"),
