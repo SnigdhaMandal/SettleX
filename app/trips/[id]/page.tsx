@@ -19,8 +19,9 @@ import {
 import { useTrip } from "@/hooks/useTrip";
 import { useExpense } from "@/hooks/useExpense";
 import { usePayment } from "@/hooks/usePayment";
-import { useTripShareCoverage } from "@/hooks/useTripShareCoverage";
-import type { NetSettledReason } from "@/lib/settlement/netBalance";
+import { useContractEvents } from "@/hooks/useContractEvents";
+import { useTripSettlements } from "@/hooks/useTripSettlements";
+import { deriveRawDebts, memberBalances, netSettledShares, type NetSettledReason } from "@/lib/settlement/netBalance";
 import { ConnectWalletButton } from "@/components/wallet/ConnectWalletButton";
 import { AuthGuard } from "@/components/auth/AuthGuard";
 import { Modal } from "@/components/ui/Modal";
@@ -218,20 +219,27 @@ export default function TripDetailPage() {
     refresh: refreshSettlements,
   } = useTripShareCoverage(trip, expenses);
 
-  // ── Auto-settle trip when ALL linked expenses are paid ─────────────────────
-  // Runs whenever any expense changes (e.g. a share gets marked paid).
-  // Once every expense in this trip is settled, settleTrip is called automatically.
+  // Use persisted payments only. The database rechecks under row locks.
   useEffect(() => {
-    if (!trip || trip.settled) return;
+    if (!trip || trip.settled || settlementsUnavailable) return;
     const linked = expenses.filter((e) => trip.expenseIds.includes(e.id));
-    if (linked.length > 0 && linked.every((e) => e.settled)) {
-      settleTrip(trip.id).catch((err) => {
-        // Nothing in the UI surfaces this: the trip just silently stays
-        // unsettled after its last expense was paid.
-        reportError("trip.auto_settle_failed", err, { fields: { tripId: trip.id } });
-      });
-    }
-  }, [expenses, trip, settleTrip]);
+    if (!linked.length || linked.length !== trip.expenseIds.length) return;
+
+    // A linked expense may use different local member IDs for the same wallet.
+    const balances = memberBalances(
+      deriveRawDebts(linked).map((d) => ({
+        ...d, fromId: d.fromWallet || d.fromId, toId: d.toWallet || d.toId,
+      })),
+      settlements.map((s) => ({
+        ...s, fromMemberId: s.fromWallet || s.fromMemberId, toMemberId: s.toWallet || s.toMemberId,
+      })),
+    );
+    if (Array.from(balances.values()).some((balance) => balance !== 0n)) return;
+
+    settleTrip(trip.id).catch((err) => {
+      reportError("trip.auto_settle_failed", err, { fields: { tripId: trip.id } });
+    });
+  }, [expenses, trip, settlements, settlementsUnavailable, settleTrip]);
 
   // Trip not found
   if (!trip) {
@@ -500,8 +508,8 @@ export default function TripDetailPage() {
                           expense={expense}
                           currentUserPublicKey={publicKey}
                           tripId={trip.id}
-                          netSettled={coverage.get(expense.id)}
-                          disablePay={settlementsUnavailable}
+                          netSettled={netCoveredFor(expense.id)}
+                          disablePay={trip.settled || settlementsUnavailable}
                         />
                       ))}
                     </AnimatePresence>
@@ -521,7 +529,7 @@ export default function TripDetailPage() {
                   expenses={tripExpenses}
                   onChainEvents={onChainEvents}
                   settlements={settlements}
-                  disablePay={settlementsUnavailable}
+                  disablePay={trip.settled || settlementsUnavailable}
                   onSettlementRecorded={addSettlement}
                   onSettlementsStale={() => void refreshSettlements()}
                 />

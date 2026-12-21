@@ -61,7 +61,7 @@ function ExpenseCard({
     payerMember.walletAddress === currentUserPublicKey;
   const { payShare, reconcileQrPayment, paymentState, reset, retryOnChainRecord, retryRecording, pendingShareIds } = usePayment({ expenseId: expense.id, netSettledShares });
 
-  const paidCount = expense.shares.filter((s) => s.paid || netSettledShares?.has(s.memberId)).length;
+  const paidCount = expense.settled ? expense.shares.length : expense.shares.filter((s) => s.paid).length;
   const payer = expense.members.find((m) => m.id === expense.paidByMemberId);
   const createdAt = new Date(expense.createdAt).toLocaleDateString("en-US", {
     month: "short",
@@ -197,6 +197,10 @@ function ExpenseCard({
                 payerWalletAddress={payer?.walletAddress}
                 totalAmount={expense.totalAmount}
                 expenseTitle={expense.title}
+                disablePay={expense.settled}
+                netSettledShares={expense.settled
+                  ? new Map(expense.shares.map((share) => [share.memberId, "offset" as const]))
+                  : undefined}
                 onPay={handlePay}
                 onReconcileQr={handleReconcileQr}
                 payingShareId={payingShareId ?? undefined}
