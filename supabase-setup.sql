@@ -1569,12 +1569,20 @@ BEGIN
                 IF v_old_share IS DISTINCT FROM v_new_share THEN
                     v_diff_count := v_diff_count + 1;
 
-                    -- Must be caller's own share (matches walletAddress on share or in members array)
+                    -- Must be caller's own share (matches walletAddress on share or in members array),
+                    -- or the expense creditor acting through mark_share_paid / mark_share_paid_verified RPC (Issue #352)
                     IF COALESCE(v_old_share->>'walletAddress', '') <> v_caller THEN
                         IF NOT EXISTS (
                             SELECT 1 FROM jsonb_array_elements(OLD.members) AS m
                             WHERE m->>'id' = v_old_share->>'memberId'
                               AND m->>'walletAddress' = v_caller
+                        ) AND NOT (
+                            v_via_rpc
+                            AND EXISTS (
+                                SELECT 1 FROM jsonb_array_elements(OLD.members) AS m
+                                WHERE m->>'id' = OLD.paid_by_member_id
+                                  AND m->>'walletAddress' = v_caller
+                            )
                         ) THEN
                             RAISE EXCEPTION 'Cannot modify shares belonging to other members';
                         END IF;
@@ -2395,7 +2403,7 @@ GRANT EXECUTE ON FUNCTION public.leave_trip(UUID) TO authenticated, anon;
 -- ============================================================================
 -- Safely patches a single element in the shares JSONB array using row-level locking
 -- (FOR UPDATE), preventing concurrent payments from overwriting each other, and
--- cryptographically authenticating that only the share owner or creator can mark paid.
+-- cryptographically authenticating that only the share owner or creditor can mark paid.
 -- Direct RPC call from authenticated clients cannot verify Stellar Horizon on its own,
 -- so it records an unverified claim (paid = false, claimed = true, verified = false).
 -- Verified payments go through mark_share_paid_verified() via /api/payment/mark-paid.
@@ -2412,6 +2420,8 @@ AS $$
 DECLARE
     v_caller_wallet TEXT;
     v_creator_wallet TEXT;
+    v_paid_by_member_id TEXT;
+    v_creditor_wallet TEXT;
     v_current_shares JSONB;
     v_current_members JSONB;
     v_accepted_wallets TEXT[];
@@ -2449,8 +2459,8 @@ BEGIN
     END IF;
 
     -- Lock the expense row for update to eliminate race conditions
-    SELECT shares, members, created_by_wallet, accepted_wallets
-    INTO v_current_shares, v_current_members, v_creator_wallet, v_accepted_wallets
+    SELECT shares, members, created_by_wallet, accepted_wallets, paid_by_member_id
+    INTO v_current_shares, v_current_members, v_creator_wallet, v_accepted_wallets, v_paid_by_member_id
     FROM public.expenses
     WHERE id = p_expense_id
     FOR UPDATE;
@@ -2458,6 +2468,10 @@ BEGIN
     IF v_current_shares IS NULL THEN
         RAISE EXCEPTION 'Expense not found';
     END IF;
+
+    SELECT NULLIF(m->>'walletAddress', '') INTO v_creditor_wallet
+    FROM pg_catalog.jsonb_array_elements(v_current_members) AS m
+    WHERE m->>'id' = v_paid_by_member_id;
 
     IF v_caller_wallet <> v_creator_wallet
        AND NOT (v_caller_wallet = ANY(v_accepted_wallets))
@@ -2513,10 +2527,10 @@ BEGIN
         RAISE EXCEPTION 'Member share not found in expense';
     END IF;
 
-    -- Caller must be either the expense creator OR the owner of this share
-    IF v_caller_wallet = v_creator_wallet THEN
+    -- Caller must be either the expense creditor (paid_by_member_id) OR the owner of this share (Issue #352)
+    IF v_creditor_wallet IS NOT NULL AND v_caller_wallet = v_creditor_wallet THEN
         v_is_authorized := true;
-        -- Flag creator manual override if creator is not the owner of this share
+        -- Flag manual confirmation if creditor is not the owner of this share
         IF v_target_wallet IS NULL OR v_caller_wallet <> v_target_wallet THEN
             v_is_manual := true;
         END IF;
@@ -2608,6 +2622,8 @@ AS $$
 DECLARE
     v_caller_wallet TEXT;
     v_creator_wallet TEXT;
+    v_paid_by_member_id TEXT;
+    v_creditor_wallet TEXT;
     v_current_shares JSONB;
     v_current_members JSONB;
     v_accepted_wallets TEXT[];
@@ -2662,8 +2678,8 @@ BEGIN
     END IF;
 
     -- Lock the expense row for update to eliminate race conditions
-    SELECT shares, members, created_by_wallet, accepted_wallets
-    INTO v_current_shares, v_current_members, v_creator_wallet, v_accepted_wallets
+    SELECT shares, members, created_by_wallet, accepted_wallets, paid_by_member_id
+    INTO v_current_shares, v_current_members, v_creator_wallet, v_accepted_wallets, v_paid_by_member_id
     FROM public.expenses
     WHERE id = p_expense_id
     FOR UPDATE;
@@ -2671,6 +2687,10 @@ BEGIN
     IF v_current_shares IS NULL THEN
         RAISE EXCEPTION 'Expense not found';
     END IF;
+
+    SELECT NULLIF(m->>'walletAddress', '') INTO v_creditor_wallet
+    FROM pg_catalog.jsonb_array_elements(v_current_members) AS m
+    WHERE m->>'id' = v_paid_by_member_id;
 
     IF v_caller_wallet <> v_creator_wallet
        AND NOT (v_caller_wallet = ANY(v_accepted_wallets))
@@ -2722,7 +2742,8 @@ BEGIN
         RAISE EXCEPTION 'Member share not found in expense';
     END IF;
 
-    IF v_caller_wallet = v_creator_wallet THEN
+    -- Caller must be either the expense creditor (paid_by_member_id) OR the owner of this share (Issue #352)
+    IF v_creditor_wallet IS NOT NULL AND v_caller_wallet = v_creditor_wallet THEN
         v_is_authorized := true;
         IF v_target_wallet IS NULL OR v_caller_wallet <> v_target_wallet THEN
             v_is_manual := true;

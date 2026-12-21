@@ -279,9 +279,8 @@ export async function POST(request: Request) {
 
   const creditorId = typeof expense.paid_by_member_id === "string" ? expense.paid_by_member_id : "";
   const creditorWallet = creditorId ? findMemberWallet(expense.members, creditorId) : null;
-  const creatorWallet = typeof expense.created_by_wallet === "string" ? expense.created_by_wallet : "";
 
-  if (callerWallet !== creatorWallet && callerWallet !== shareOwnerWallet) {
+  if (callerWallet !== creditorWallet && callerWallet !== shareOwnerWallet) {
     logger.finish("payment.mark_paid_completed", 403, { reason: "not_authorized" });
     return jsonWithCorrelation(
       logger,

@@ -365,5 +365,63 @@ SELECT throws_ok(
     'SX-034: Creator cannot reopen a settled expense'
 );
 
+-- ─── Issue #352: Creditor-Only Manual Confirmation Tests ─────────────────────
+
+SELECT set_config('request.jwt.claims', '{"wallet_address": "GALICE11111111111111111111111111111111111111111111111111111", "iat": 1700000000}', true);
+
+INSERT INTO public.expenses (
+    id, title, total_amount, currency, split_mode, paid_by_member_id,
+    members, shares, created_by_wallet, member_wallets, accepted_wallets
+) VALUES (
+    'e0000000-0000-0000-0000-000000000003',
+    'Hotel',
+    '90',
+    'XLM',
+    'equal',
+    'm-bob3',
+    '[{"id":"m-alice3","name":"Alice","walletAddress":"GALICE11111111111111111111111111111111111111111111111111111"},
+      {"id":"m-bob3","name":"Bob","walletAddress":"GBOB22222222222222222222222222222222222222222222222222222222"},
+      {"id":"m-charlie3","name":"Charlie","walletAddress":"GCHARLIE3333333333333333333333333333333333333333333333333333"}]'::jsonb,
+    '[{"memberId":"m-alice3","name":"Alice","walletAddress":"GALICE11111111111111111111111111111111111111111111111111111","amount":"30","currency":"XLM","shareType":"equal","weight":1,"percentage":"33.33","paid":false,"txHash":null},
+      {"memberId":"m-charlie3","name":"Charlie","walletAddress":"GCHARLIE3333333333333333333333333333333333333333333333333333","amount":"30","currency":"XLM","shareType":"equal","weight":1,"percentage":"33.33","paid":false,"txHash":null}]'::jsonb,
+    'GALICE11111111111111111111111111111111111111111111111111111',
+    ARRAY['GALICE11111111111111111111111111111111111111111111111111111', 'GBOB22222222222222222222222222222222222222222222222222222222', 'GCHARLIE3333333333333333333333333333333333333333333333333333'],
+    ARRAY['GALICE11111111111111111111111111111111111111111111111111111']
+);
+
+SELECT set_config('request.jwt.claims', '{"wallet_address": "GBOB22222222222222222222222222222222222222222222222222222222", "iat": 1700000000}', true);
+SELECT public.accept_invitation('expense', 'e0000000-0000-0000-0000-000000000003');
+
+-- Creator (Alice) who is not the creditor (Bob) cannot mark Charlie's share as paid
+SELECT set_config('request.jwt.claims', '{"wallet_address": "GALICE11111111111111111111111111111111111111111111111111111", "iat": 1700000000}', true);
+
+SELECT throws_ok(
+    $$ SELECT public.mark_share_paid(
+           'e0000000-0000-0000-0000-000000000003'::uuid,
+           'm-charlie3',
+           'dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd'
+       ) $$,
+    'Not authorized to mark this share as paid',
+    'Issue #352: Non-creditor creator cannot mark another member share as paid'
+);
+
+-- Creditor (Bob) who is not the creator (Alice) can manually confirm Charlie's share and is recorded
+SELECT set_config('request.jwt.claims', '{"wallet_address": "GBOB22222222222222222222222222222222222222222222222222222222", "iat": 1700000000}', true);
+
+SELECT lives_ok(
+    $$ SELECT public.mark_share_paid(
+           'e0000000-0000-0000-0000-000000000003'::uuid,
+           'm-charlie3',
+           'dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd'
+       ) $$,
+    'Issue #352: Creditor can manually confirm another member share'
+);
+
+SELECT results_eq(
+    $$ SELECT shares->1->>'paidBy', (shares->1->>'manual')::boolean FROM public.expenses WHERE id = 'e0000000-0000-0000-0000-000000000003' $$,
+    $$ VALUES ('GBOB22222222222222222222222222222222222222222222222222222222', true) $$,
+    'Issue #352: Manual confirmation records creditor wallet in paidBy and sets manual=true'
+);
+
 SELECT * FROM finish();
 ROLLBACK;
