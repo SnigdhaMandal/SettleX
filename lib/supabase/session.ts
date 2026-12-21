@@ -360,7 +360,8 @@ async function supabaseProxyFetch(input: RequestInfo | URL, init?: RequestInit):
   return fetch(proxyUrl, {
     method: request.method,
     headers,
-    body: request.method === "GET" || request.method === "HEAD" ? undefined : request.body,
+    // Buffer small REST payloads so fetch doesn't require streaming upload support.
+    body: request.method === "GET" || request.method === "HEAD" ? undefined : await request.arrayBuffer(),
     signal: request.signal,
     credentials: "same-origin",
     cache: "no-store",
