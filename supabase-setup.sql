@@ -1383,6 +1383,10 @@ BEGIN
     END IF;
 
     v_is_creator := (v_caller = OLD.created_by_wallet);
+    v_via_delete_cleanup := (
+        COALESCE(pg_catalog.current_setting('settlex.via_expense_delete', true), 'off') = 'on'
+        AND pg_catalog.pg_trigger_depth() >= 2
+    );
     v_via_rpc := (COALESCE(current_setting('settlex.via_rpc', true), 'off') = 'on');
     v_via_trip_sync := (
         COALESCE(pg_catalog.current_setting('settlex.via_trip_sync', true), 'off') = 'on'
@@ -1405,7 +1409,8 @@ BEGIN
                        AND v_caller = ANY(NEW.accepted_wallets)
                    )
                    OR (
-                       v_caller = ANY(OLD.accepted_wallets)
+                       v_via_rpc
+                       AND v_caller = ANY(OLD.accepted_wallets)
                        AND NEW.accepted_wallets <@ OLD.accepted_wallets
                        AND OLD.accepted_wallets <@ pg_catalog.array_append(NEW.accepted_wallets, v_caller)
                        AND pg_catalog.cardinality(NEW.accepted_wallets) = pg_catalog.cardinality(OLD.accepted_wallets) - 1
@@ -1597,12 +1602,20 @@ BEGIN
                 IF v_old_share IS DISTINCT FROM v_new_share THEN
                     v_diff_count := v_diff_count + 1;
 
-                    -- Must be caller's own share (matches walletAddress on share or in members array)
+                    -- Must be caller's own share (matches walletAddress on share or in members array),
+                    -- or the expense creditor acting through mark_share_paid / mark_share_paid_verified RPC (Issue #352)
                     IF COALESCE(v_old_share->>'walletAddress', '') <> v_caller THEN
                         IF NOT EXISTS (
                             SELECT 1 FROM jsonb_array_elements(OLD.members) AS m
                             WHERE m->>'id' = v_old_share->>'memberId'
                               AND m->>'walletAddress' = v_caller
+                        ) AND NOT (
+                            v_via_rpc
+                            AND EXISTS (
+                                SELECT 1 FROM jsonb_array_elements(OLD.members) AS m
+                                WHERE m->>'id' = OLD.paid_by_member_id
+                                  AND m->>'walletAddress' = v_caller
+                            )
                         ) THEN
                             RAISE EXCEPTION 'Cannot modify shares belonging to other members';
                         END IF;
@@ -1713,6 +1726,7 @@ DECLARE
     v_is_creator BOOLEAN;
     v_unsettled_count INTEGER;
     v_expected_wallets TEXT[];
+    v_via_delete_cleanup BOOLEAN := false;
 BEGIN
     v_caller := public.settlex_wallet();
 
@@ -1737,15 +1751,32 @@ BEGIN
     END IF;
 
     v_is_creator := (v_caller = OLD.created_by_wallet);
+    v_via_delete_cleanup := (
+        COALESCE(pg_catalog.current_setting('settlex.via_expense_delete', true), 'off') = 'on'
+        AND pg_catalog.pg_trigger_depth() >= 2
+    );
 
-    -- Acceptance is an append-only, self-service transition
+    -- Acceptance is an append-only self-service transition; removal is allowed only via decline_invitation / leave_trip RPC (Issue #354)
     IF NEW.accepted_wallets IS DISTINCT FROM OLD.accepted_wallets THEN
         IF v_is_creator
            OR NOT (v_caller = ANY(OLD.member_wallets))
-           OR v_caller = ANY(OLD.accepted_wallets)
-           OR NOT (OLD.accepted_wallets <@ NEW.accepted_wallets)
-           OR pg_catalog.cardinality(NEW.accepted_wallets) <> pg_catalog.cardinality(OLD.accepted_wallets) + 1
-           OR NOT (v_caller = ANY(NEW.accepted_wallets)) THEN
+           OR NOT (
+               (
+                   NOT (v_caller = ANY(OLD.accepted_wallets))
+                   AND OLD.accepted_wallets <@ NEW.accepted_wallets
+                   AND NEW.accepted_wallets <@ pg_catalog.array_append(OLD.accepted_wallets, v_caller)
+                   AND pg_catalog.cardinality(NEW.accepted_wallets) = pg_catalog.cardinality(OLD.accepted_wallets) + 1
+                   AND v_caller = ANY(NEW.accepted_wallets)
+               )
+               OR (
+                   v_via_rpc
+                   AND v_caller = ANY(OLD.accepted_wallets)
+                   AND NEW.accepted_wallets <@ OLD.accepted_wallets
+                   AND OLD.accepted_wallets <@ pg_catalog.array_append(NEW.accepted_wallets, v_caller)
+                   AND pg_catalog.cardinality(NEW.accepted_wallets) = pg_catalog.cardinality(OLD.accepted_wallets) - 1
+                   AND NOT (v_caller = ANY(NEW.accepted_wallets))
+               )
+           ) THEN
             RAISE EXCEPTION 'A wallet may only accept its own pending trip invitation';
         END IF;
 
@@ -1759,7 +1790,10 @@ BEGIN
            OR NEW.member_wallets IS DISTINCT FROM OLD.member_wallets THEN
             RAISE EXCEPTION 'Accepting an invitation cannot modify the trip';
         END IF;
-        RETURN NEW;
+
+        IF NEW.declined_wallets IS NOT DISTINCT FROM OLD.declined_wallets THEN
+            RETURN NEW;
+        END IF;
     END IF;
 
     -- Declining / leaving a trip
@@ -1869,9 +1903,30 @@ BEGIN
 
     -- Check expense_ids modifications for ALL callers (SX-027 & SX-029)
     IF NEW.expense_ids IS DISTINCT FROM OLD.expense_ids THEN
-        IF OLD.settled = true THEN
-            RAISE EXCEPTION 'Cannot add expenses to a settled trip';
-        END IF;
+        IF v_via_delete_cleanup THEN
+            -- Trusted cleanup from cleanup_expense_delete(): may ONLY remove expense IDs
+            -- that no longer exist in public.expenses, without altering other columns (Issue #355).
+            IF NOT (NEW.expense_ids <@ OLD.expense_ids)
+               OR EXISTS (
+                   SELECT 1 FROM pg_catalog.unnest(OLD.expense_ids) AS eid
+                   WHERE NOT (eid = ANY(NEW.expense_ids))
+                     AND EXISTS (
+                         SELECT 1 FROM public.expenses e WHERE e.id::TEXT = eid
+                     )
+               )
+               OR NEW.name IS DISTINCT FROM OLD.name
+               OR NEW.description IS DISTINCT FROM OLD.description
+               OR NEW.members IS DISTINCT FROM OLD.members
+               OR NEW.member_wallets IS DISTINCT FROM OLD.member_wallets
+               OR NEW.accepted_wallets IS DISTINCT FROM OLD.accepted_wallets
+               OR NEW.declined_wallets IS DISTINCT FROM OLD.declined_wallets
+               OR NEW.settled IS DISTINCT FROM OLD.settled THEN
+                RAISE EXCEPTION 'Cannot remove existing expenses from trip';
+            END IF;
+        ELSE
+            IF OLD.settled = true THEN
+                RAISE EXCEPTION 'Cannot add expenses to a settled trip';
+            END IF;
 
         -- Only the nested expense cleanup trigger may remove a deleted row.
         IF NOT (OLD.expense_ids <@ NEW.expense_ids) AND (
@@ -1884,37 +1939,38 @@ BEGIN
             RAISE EXCEPTION 'Cannot remove existing expenses from trip';
         END IF;
 
-        -- Must be valid UUID format (SX-029)
-        IF EXISTS (
-            SELECT 1 FROM unnest(NEW.expense_ids) AS eid
-            WHERE eid !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
-        ) THEN
-            RAISE EXCEPTION 'Invalid expense ID in trip: must be a valid UUID';
-        END IF;
+            -- Must be valid UUID format (SX-029)
+            IF EXISTS (
+                SELECT 1 FROM unnest(NEW.expense_ids) AS eid
+                WHERE eid !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+            ) THEN
+                RAISE EXCEPTION 'Invalid expense ID in trip: must be a valid UUID';
+            END IF;
 
-        -- Newly appended expense ids must exist, caller must belong to them, and all expense members must be trip members (SX-029)
-        IF EXISTS (
-            SELECT 1 FROM unnest(NEW.expense_ids) AS eid
+            -- Newly appended expense ids must exist, caller must belong to them, and all expense members must be trip members (SX-029)
+            IF EXISTS (
+                SELECT 1 FROM unnest(NEW.expense_ids) AS eid
+                WHERE NOT (eid = ANY(OLD.expense_ids))
+                  AND NOT EXISTS (
+                      SELECT 1 FROM public.expenses e
+                      WHERE e.id::TEXT = eid
+                        AND (
+                            v_caller = e.created_by_wallet
+                            OR (v_caller = ANY(e.member_wallets) AND v_caller = ANY(e.accepted_wallets))
+                        )
+                        AND e.member_wallets <@ NEW.member_wallets
+                  )
+            ) THEN
+                RAISE EXCEPTION 'Cannot link foreign expense or expense caller does not belong to';
+            END IF;
+
+            -- Keep trip_expenses join table in sync (SX-029)
+            INSERT INTO public.trip_expenses (trip_id, expense_id, added_by_wallet)
+            SELECT NEW.id, eid::UUID, v_caller
+            FROM unnest(NEW.expense_ids) AS eid
             WHERE NOT (eid = ANY(OLD.expense_ids))
-              AND NOT EXISTS (
-                  SELECT 1 FROM public.expenses e
-                  WHERE e.id::TEXT = eid
-                    AND (
-                        v_caller = e.created_by_wallet
-                        OR (v_caller = ANY(e.member_wallets) AND v_caller = ANY(e.accepted_wallets))
-                    )
-                    AND e.member_wallets <@ NEW.member_wallets
-              )
-        ) THEN
-            RAISE EXCEPTION 'Cannot link foreign expense or expense caller does not belong to';
+            ON CONFLICT (trip_id, expense_id) DO NOTHING;
         END IF;
-
-        -- Keep trip_expenses join table in sync (SX-029)
-        INSERT INTO public.trip_expenses (trip_id, expense_id, added_by_wallet)
-        SELECT NEW.id, eid::UUID, v_caller
-        FROM unnest(NEW.expense_ids) AS eid
-        WHERE NOT (eid = ANY(OLD.expense_ids))
-        ON CONFLICT (trip_id, expense_id) DO NOTHING;
     END IF;
 
     -- Settled status transition check for ALL callers (SX-027 & SX-029)
@@ -2178,10 +2234,18 @@ BEGIN
         RAISE EXCEPTION 'Cannot delete a trip with paid shares or payments';
     END IF;
 
-    -- Clean up all associated expenses belonging to this trip
+    -- Clean up all associated expenses belonging to this trip without
+    -- updating the trip row currently being deleted (Issue #355).
     IF OLD.expense_ids IS NOT NULL AND pg_catalog.cardinality(OLD.expense_ids) > 0 THEN
-        DELETE FROM public.expenses
-        WHERE id::TEXT = ANY(OLD.expense_ids);
+        PERFORM pg_catalog.set_config('settlex.deleting_trip_id', OLD.id::TEXT, true);
+        BEGIN
+            DELETE FROM public.expenses
+            WHERE id::TEXT = ANY(OLD.expense_ids);
+            PERFORM pg_catalog.set_config('settlex.deleting_trip_id', '', true);
+        EXCEPTION WHEN OTHERS THEN
+            PERFORM pg_catalog.set_config('settlex.deleting_trip_id', '', true);
+            RAISE;
+        END;
     END IF;
 
     RETURN OLD;
@@ -2373,6 +2437,9 @@ AS $$
 DECLARE
     v_caller TEXT;
     v_updated_id UUID;
+    v_expense public.expenses%ROWTYPE;
+    v_trip public.trips%ROWTYPE;
+    v_net_balance_stroops BIGINT;
 BEGIN
     v_caller := public.settlex_wallet();
     IF v_caller IS NULL THEN
@@ -2380,23 +2447,155 @@ BEGIN
     END IF;
 
     IF p_entity_type = 'expense' THEN
-        UPDATE public.expenses
-        SET declined_wallets = pg_catalog.array_append(declined_wallets, v_caller),
-            accepted_wallets = pg_catalog.array_remove(accepted_wallets, v_caller)
+        SELECT * INTO v_expense
+        FROM public.expenses
         WHERE id = p_entity_id
-          AND v_caller = ANY(member_wallets)
-          AND NOT (v_caller = ANY(declined_wallets))
-          AND v_caller <> created_by_wallet
-        RETURNING id INTO v_updated_id;
+        FOR UPDATE;
+
+        IF NOT FOUND
+           OR NOT (v_caller = ANY(v_expense.member_wallets))
+           OR v_caller = ANY(v_expense.declined_wallets)
+           OR v_caller = v_expense.created_by_wallet THEN
+            RAISE EXCEPTION 'Pending invitation not found';
+        END IF;
+
+        -- Accepted members cannot leave an expense while they still owe an unpaid share (Issue #354).
+        -- Pending invitees may always decline without consent.
+        IF v_caller = ANY(v_expense.accepted_wallets) THEN
+            IF EXISTS (
+                SELECT 1
+                FROM pg_catalog.jsonb_array_elements(v_expense.shares) AS s
+                WHERE COALESCE((s->>'paid')::BOOLEAN, false) = false
+                  AND (
+                      NULLIF(s->>'walletAddress', '') = v_caller
+                      OR EXISTS (
+                          SELECT 1
+                          FROM pg_catalog.jsonb_array_elements(v_expense.members) AS m
+                          WHERE m->>'id' = s->>'memberId'
+                            AND m->>'walletAddress' = v_caller
+                      )
+                  )
+            ) THEN
+                RAISE EXCEPTION 'Cannot leave expense with an unpaid share';
+            END IF;
+        END IF;
+
+        PERFORM pg_catalog.set_config('settlex.via_rpc', 'on', true);
+        BEGIN
+            UPDATE public.expenses
+            SET declined_wallets = pg_catalog.array_append(declined_wallets, v_caller),
+                accepted_wallets = pg_catalog.array_remove(accepted_wallets, v_caller)
+            WHERE id = p_entity_id
+              AND v_caller = ANY(member_wallets)
+              AND NOT (v_caller = ANY(declined_wallets))
+              AND v_caller <> created_by_wallet
+            RETURNING id INTO v_updated_id;
+            PERFORM pg_catalog.set_config('settlex.via_rpc', 'off', true);
+        EXCEPTION WHEN OTHERS THEN
+            PERFORM pg_catalog.set_config('settlex.via_rpc', 'off', true);
+            RAISE;
+        END;
     ELSIF p_entity_type = 'trip' THEN
-        UPDATE public.trips
-        SET declined_wallets = pg_catalog.array_append(declined_wallets, v_caller),
-            accepted_wallets = pg_catalog.array_remove(accepted_wallets, v_caller)
+        SELECT * INTO v_trip
+        FROM public.trips
         WHERE id = p_entity_id
-          AND v_caller = ANY(member_wallets)
-          AND NOT (v_caller = ANY(declined_wallets))
-          AND v_caller <> created_by_wallet
-        RETURNING id INTO v_updated_id;
+        FOR UPDATE;
+
+        IF NOT FOUND
+           OR NOT (v_caller = ANY(v_trip.member_wallets))
+           OR v_caller = ANY(v_trip.declined_wallets)
+           OR v_caller = v_trip.created_by_wallet THEN
+            RAISE EXCEPTION 'Pending invitation not found';
+        END IF;
+
+        -- Accepted members may leave a trip only when they have no open net debt (Issue #354).
+        -- Pending invitees may always decline.
+        IF v_caller = ANY(v_trip.accepted_wallets) THEN
+            WITH trip_expense_rows AS (
+                SELECT e.id, e.paid_by_member_id, e.members, e.shares
+                FROM public.expenses e
+                WHERE e.id::TEXT = ANY(v_trip.expense_ids)
+                   OR EXISTS (
+                       SELECT 1
+                       FROM public.trip_expenses te
+                       WHERE te.trip_id = p_entity_id
+                         AND te.expense_id = e.id
+                   )
+            ),
+            open_debts AS (
+                SELECT
+                    COALESCE(
+                        NULLIF(s->>'walletAddress', ''),
+                        (
+                            SELECT NULLIF(m->>'walletAddress', '')
+                            FROM pg_catalog.jsonb_array_elements(e.members) AS m
+                            WHERE m->>'id' = s->>'memberId'
+                            LIMIT 1
+                        )
+                    ) AS debtor_wallet,
+                    (
+                        SELECT NULLIF(m->>'walletAddress', '')
+                        FROM pg_catalog.jsonb_array_elements(e.members) AS m
+                        WHERE m->>'id' = e.paid_by_member_id
+                        LIMIT 1
+                    ) AS creditor_wallet,
+                    pg_catalog.round((s->>'amount')::NUMERIC * 10000000)::BIGINT AS stroops
+                FROM trip_expense_rows e,
+                     pg_catalog.jsonb_array_elements(e.shares) AS s
+                WHERE s->>'memberId' <> e.paid_by_member_id
+                  AND COALESCE((s->>'paid')::BOOLEAN, false) = false
+            ),
+            share_delta AS (
+                SELECT COALESCE(
+                    pg_catalog.sum(
+                        CASE
+                            WHEN creditor_wallet = v_caller AND debtor_wallet IS DISTINCT FROM v_caller THEN stroops
+                            WHEN debtor_wallet = v_caller AND creditor_wallet IS DISTINCT FROM v_caller THEN -stroops
+                            ELSE 0
+                        END
+                    ),
+                    0
+                )::BIGINT AS bal
+                FROM open_debts
+            ),
+            settlement_delta AS (
+                SELECT COALESCE(
+                    pg_catalog.sum(
+                        CASE
+                            WHEN from_wallet = v_caller THEN pg_catalog.round(amount::NUMERIC * 10000000)::BIGINT
+                            WHEN to_wallet = v_caller THEN -pg_catalog.round(amount::NUMERIC * 10000000)::BIGINT
+                            ELSE 0
+                        END
+                    ),
+                    0
+                )::BIGINT AS bal
+                FROM public.trip_settlements
+                WHERE trip_id = p_entity_id
+            )
+            SELECT (sd.bal + st.bal)::BIGINT
+            INTO v_net_balance_stroops
+            FROM share_delta sd, settlement_delta st;
+
+            IF COALESCE(v_net_balance_stroops, 0) < 0 THEN
+                RAISE EXCEPTION 'Cannot leave trip with open debts';
+            END IF;
+        END IF;
+
+        PERFORM pg_catalog.set_config('settlex.via_rpc', 'on', true);
+        BEGIN
+            UPDATE public.trips
+            SET declined_wallets = pg_catalog.array_append(declined_wallets, v_caller),
+                accepted_wallets = pg_catalog.array_remove(accepted_wallets, v_caller)
+            WHERE id = p_entity_id
+              AND v_caller = ANY(member_wallets)
+              AND NOT (v_caller = ANY(declined_wallets))
+              AND v_caller <> created_by_wallet
+            RETURNING id INTO v_updated_id;
+            PERFORM pg_catalog.set_config('settlex.via_rpc', 'off', true);
+        EXCEPTION WHEN OTHERS THEN
+            PERFORM pg_catalog.set_config('settlex.via_rpc', 'off', true);
+            RAISE;
+        END;
     ELSE
         RAISE EXCEPTION 'Unknown invitation type';
     END IF;
@@ -2434,7 +2633,7 @@ GRANT EXECUTE ON FUNCTION public.leave_trip(UUID) TO authenticated, anon;
 -- ============================================================================
 -- Safely patches a single element in the shares JSONB array using row-level locking
 -- (FOR UPDATE), preventing concurrent payments from overwriting each other, and
--- cryptographically authenticating that only the share owner or creator can mark paid.
+-- cryptographically authenticating that only the share owner or creditor can mark paid.
 -- Direct RPC call from authenticated clients cannot verify Stellar Horizon on its own,
 -- so it records an unverified claim (paid = false, claimed = true, verified = false).
 -- Verified payments go through mark_share_paid_verified() via /api/payment/mark-paid.
@@ -2451,6 +2650,8 @@ AS $$
 DECLARE
     v_caller_wallet TEXT;
     v_creator_wallet TEXT;
+    v_paid_by_member_id TEXT;
+    v_creditor_wallet TEXT;
     v_current_shares JSONB;
     v_current_members JSONB;
     v_accepted_wallets TEXT[];
@@ -2488,8 +2689,8 @@ BEGIN
     END IF;
 
     -- Lock the expense row for update to eliminate race conditions
-    SELECT shares, members, created_by_wallet, accepted_wallets
-    INTO v_current_shares, v_current_members, v_creator_wallet, v_accepted_wallets
+    SELECT shares, members, created_by_wallet, accepted_wallets, paid_by_member_id
+    INTO v_current_shares, v_current_members, v_creator_wallet, v_accepted_wallets, v_paid_by_member_id
     FROM public.expenses
     WHERE id = p_expense_id
     FOR UPDATE;
@@ -2497,6 +2698,10 @@ BEGIN
     IF v_current_shares IS NULL THEN
         RAISE EXCEPTION 'Expense not found';
     END IF;
+
+    SELECT NULLIF(m->>'walletAddress', '') INTO v_creditor_wallet
+    FROM pg_catalog.jsonb_array_elements(v_current_members) AS m
+    WHERE m->>'id' = v_paid_by_member_id;
 
     IF v_caller_wallet <> v_creator_wallet
        AND NOT (v_caller_wallet = ANY(v_accepted_wallets))
@@ -2552,10 +2757,10 @@ BEGIN
         RAISE EXCEPTION 'Member share not found in expense';
     END IF;
 
-    -- Caller must be either the expense creator OR the owner of this share
-    IF v_caller_wallet = v_creator_wallet THEN
+    -- Caller must be either the expense creditor (paid_by_member_id) OR the owner of this share (Issue #352)
+    IF v_creditor_wallet IS NOT NULL AND v_caller_wallet = v_creditor_wallet THEN
         v_is_authorized := true;
-        -- Flag creator manual override if creator is not the owner of this share
+        -- Flag manual confirmation if creditor is not the owner of this share
         IF v_target_wallet IS NULL OR v_caller_wallet <> v_target_wallet THEN
             v_is_manual := true;
         END IF;
@@ -2647,6 +2852,8 @@ AS $$
 DECLARE
     v_caller_wallet TEXT;
     v_creator_wallet TEXT;
+    v_paid_by_member_id TEXT;
+    v_creditor_wallet TEXT;
     v_current_shares JSONB;
     v_current_members JSONB;
     v_accepted_wallets TEXT[];
@@ -2701,8 +2908,8 @@ BEGIN
     END IF;
 
     -- Lock the expense row for update to eliminate race conditions
-    SELECT shares, members, created_by_wallet, accepted_wallets
-    INTO v_current_shares, v_current_members, v_creator_wallet, v_accepted_wallets
+    SELECT shares, members, created_by_wallet, accepted_wallets, paid_by_member_id
+    INTO v_current_shares, v_current_members, v_creator_wallet, v_accepted_wallets, v_paid_by_member_id
     FROM public.expenses
     WHERE id = p_expense_id
     FOR UPDATE;
@@ -2710,6 +2917,10 @@ BEGIN
     IF v_current_shares IS NULL THEN
         RAISE EXCEPTION 'Expense not found';
     END IF;
+
+    SELECT NULLIF(m->>'walletAddress', '') INTO v_creditor_wallet
+    FROM pg_catalog.jsonb_array_elements(v_current_members) AS m
+    WHERE m->>'id' = v_paid_by_member_id;
 
     IF v_caller_wallet <> v_creator_wallet
        AND NOT (v_caller_wallet = ANY(v_accepted_wallets))
@@ -2761,7 +2972,8 @@ BEGIN
         RAISE EXCEPTION 'Member share not found in expense';
     END IF;
 
-    IF v_caller_wallet = v_creator_wallet THEN
+    -- Caller must be either the expense creditor (paid_by_member_id) OR the owner of this share (Issue #352)
+    IF v_creditor_wallet IS NOT NULL AND v_caller_wallet = v_creditor_wallet THEN
         v_is_authorized := true;
         IF v_target_wallet IS NULL OR v_caller_wallet <> v_target_wallet THEN
             v_is_manual := true;
