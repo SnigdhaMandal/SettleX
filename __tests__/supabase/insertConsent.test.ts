@@ -20,7 +20,7 @@ describe("expense and trip insert consent boundary (Issue #127)", () => {
     expect(setupSql).toMatch(/New expenses must be unsettled at version 1/i);
     expect(setupSql).toMatch(/Shares must be unique, unpaid, transaction-free/i);
     expect(setupSql).toMatch(/Share amounts do not reconcile to total_amount/i);
-    expect(setupSql).toMatch(/New trips must be unsettled and contain no expenses/i);
+    expect(setupSql).toMatch(/New trips must be unsettled, contain no expenses, and start at version 1/i);
   });
 
   it("keeps invitees out of table policies until they accept", () => {

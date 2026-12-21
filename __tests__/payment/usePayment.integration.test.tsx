@@ -25,6 +25,19 @@ jest.mock("@/lib/freighter", () => ({
 jest.mock("@/hooks/useWallet", () => ({
   useWallet: jest.fn(),
 }));
+jest.mock("@/hooks/useTrip", () => ({
+  useTrip: () => ({
+    trips: [
+      { id: "trip-1", expenseIds: ["exp-1"] },
+      { id: "trip-2", expenseIds: ["exp-2"] },
+      { id: "trip-click", expenseIds: ["exp-double-click"] },
+    ],
+  }),
+}));
+jest.mock("@/lib/settlement/tripSettlements", () => ({
+  fetchTripSettlements: jest.fn(async () => ({ ok: true, settlements: [] })),
+}));
+jest.mock("@/lib/stellar/events", () => ({ fetchTripPaymentHistory: async () => [] }));
 jest.mock("@/hooks/useExpense", () => ({
   useExpense: jest.fn(),
 }));
@@ -80,6 +93,9 @@ describe("usePayment integration flow", () => {
     });
 
     mockedUseExpense.mockReturnValue({
+      expenses: ["exp-1", "exp-2", "exp-double-click"].map((id) => ({
+        id, shares: [share], paidByMemberId: "payer", members: [{ id: "payer", name: "Alice" }],
+      })),
       markSharePaid: mockMarkSharePaid,
     });
 
@@ -114,6 +130,34 @@ describe("usePayment integration flow", () => {
       ok: false,
       json: async () => ({}),
     }));
+  });
+
+  it("rechecks trip settlements on direct calls even when tripId is omitted", async () => {
+    const { fetchTripSettlements } = jest.requireMock("@/lib/settlement/tripSettlements");
+    fetchTripSettlements.mockResolvedValueOnce({
+      ok: true,
+      settlements: [{ fromMemberId: share.memberId, toMemberId: "payer", amount: share.amount }],
+    });
+    const { result } = renderHook(() => usePayment({ expenseId: "exp-1" }));
+    await act(async () => {
+      await result.current.payShare({ share, expenseTitle: "Dinner", payerWalletAddress: CREDITOR });
+    });
+    expect(fetchTripSettlements).toHaveBeenCalledWith(DEBTOR, "trip-1");
+    expect(mockToastError).toHaveBeenCalledWith("Already settled", expect.any(String));
+    expect(buildPaymentTransaction).not.toHaveBeenCalled();
+    expect(signXDR).not.toHaveBeenCalled();
+    expect(submitSignedTransaction).not.toHaveBeenCalled();
+  });
+
+  it("blocks payment when the settlement recheck fails", async () => {
+    const { fetchTripSettlements } = jest.requireMock("@/lib/settlement/tripSettlements");
+    fetchTripSettlements.mockResolvedValueOnce({ ok: false, error: "Offline" });
+    const { result } = renderHook(() => usePayment({ expenseId: "exp-1" }));
+    await act(async () => {
+      await result.current.payShare({ share, expenseTitle: "Dinner", payerWalletAddress: CREDITOR });
+    });
+    expect(mockToastError).toHaveBeenCalledWith("Payment blocked", expect.stringMatching(/settlements/i));
+    expect(buildPaymentTransaction).not.toHaveBeenCalled();
   });
 
   it("completes payment and records on-chain successfully", async () => {
@@ -408,13 +452,13 @@ describe("usePayment integration flow", () => {
         share,
         expenseTitle: "Dinner",
         payerWalletAddress: CREDITOR,
-        tripId: "trip-1",
+        tripId: "trip-click",
       });
       const second = result.current.payShare({
         share,
         expenseTitle: "Dinner",
         payerWalletAddress: CREDITOR,
-        tripId: "trip-1",
+        tripId: "trip-click",
       });
       releaseReconcile();
       await Promise.all([first, second]);

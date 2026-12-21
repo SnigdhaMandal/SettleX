@@ -52,14 +52,14 @@ function TripExpenseCard({
   currentUserPublicKey?: string | null;
   tripId: string;
   /** Unpaid shares of this expense covered by netting, by member id (Issue #203). */
-  netSettled: Map<string, NetSettledReason>;
+  netSettled?: Map<string, NetSettledReason>;
   disablePay?: boolean;
 }) {
   const [expanded, setExpanded] = useState(false);
   const [payingShareId, setPayingShareId] = useState<string | null>(null);
-  const { payShare, reconcileQrPayment, paymentState, reset, retryOnChainRecord, retryRecording, pendingShareIds } = usePayment({ expenseId: expense.id });
+  const { payShare, reconcileQrPayment, paymentState, reset, retryOnChainRecord, retryRecording, pendingShareIds } = usePayment({ expenseId: expense.id, netSettledShares: netSettled });
 
-  const paidCount = expense.shares.filter((s) => s.paid || netSettled.has(s.memberId)).length;
+  const paidCount = expense.shares.filter((s) => s.paid || netSettled?.has(s.memberId)).length;
   const fullySettled = expense.settled || paidCount === expense.shares.length;
   const payer = expense.members.find((m) => m.id === expense.paidByMemberId);
   const createdAt = new Date(expense.createdAt).toLocaleDateString("en-US", {
@@ -206,15 +206,18 @@ export default function TripDetailPage() {
 
   const trip = getTrip(params.id);
 
-  const { events: onChainEvents, error: eventsError } = useContractEvents(trip?.id);
   const {
+    tripExpenses,
+    coverage,
+    onChainEvents,
+    eventsError,
+    unavailable: settlementsUnavailable,
     settlements,
     isLoading: settlementsLoading,
     error: settlementsError,
     addSettlement,
     refresh: refreshSettlements,
-  } = useTripSettlements(trip?.id);
-  const settlementsUnavailable = settlementsLoading || Boolean(settlementsError);
+  } = useTripShareCoverage(trip, expenses);
 
   // Use persisted payments only. The database rechecks under row locks.
   useEffect(() => {
@@ -255,20 +258,8 @@ export default function TripDetailPage() {
     );
   }
 
-  const tripExpenses = expenses.filter((e) => trip.expenseIds.includes(e.id));
-  // Shares a recorded settle-up transfer (or exact offsetting) has covered,
-  // keyed `${expenseId}:${memberId}` (Issue #203).
-  const netCovered = netSettledShares(tripExpenses, settlements, onChainEvents);
-  const netCoveredFor = (expenseId: string) => {
-    const out = new Map<string, NetSettledReason>();
-    netCovered.forEach((reason, key) => {
-      const [eid, memberId] = [key.slice(0, key.indexOf(":")), key.slice(key.indexOf(":") + 1)];
-      if (eid === expenseId) out.set(memberId, reason);
-    });
-    return out;
-  };
   const isShareSettled = (expenseId: string, share: SplitShare) =>
-    share.paid || netCovered.has(`${expenseId}:${share.memberId}`);
+    share.paid || coverage.get(expenseId)?.has(share.memberId);
   const totalStroops = tripExpenses.reduce(
     (sum, e) => {
       try {

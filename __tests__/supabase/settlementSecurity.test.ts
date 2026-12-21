@@ -19,7 +19,7 @@ describe("Settlement SQL debt cap and server-only restriction (Issue #348)", () 
           /REVOKE ALL ON FUNCTION public\.record_trip_settlement\(UUID,\s*TEXT,\s*TEXT,\s*TEXT,\s*TEXT,\s*TEXT\) FROM PUBLIC, anon, authenticated;\s*GRANT EXECUTE ON FUNCTION public\.record_trip_settlement\(UUID,\s*TEXT,\s*TEXT,\s*TEXT,\s*TEXT,\s*TEXT\) TO service_role;/i,
         );
         expect(sql).not.toMatch(
-          /GRANT EXECUTE ON FUNCTION public\.record_trip_settlement[\s\S]*?TO authenticated/i,
+          /GRANT EXECUTE ON FUNCTION public\.record_trip_settlement[^;]*\bTO\b[^;]*\bauthenticated\b/i,
         );
       });
 

@@ -48,7 +48,7 @@ describe("invitation model: decline, context, and trip expenses acceptance (Issu
     expect(selectPolicy![1]).toMatch(/EXISTS\s*\(\s*SELECT 1 FROM public\.trips t[\s\S]*?expenses\.id::TEXT = ANY\(t\.expense_ids\)/i);
 
     const updatePolicy = setupSql.match(
-      /CREATE POLICY "Members can update their expenses" ON expenses[\s\S]*?FOR UPDATE[\s\S]*?USING\s*\(([\s\S]*?)\)[\s\S]*?WITH CHECK\s*\(([\s\S]*?)\);/i,
+      /CREATE POLICY "Members can update their expenses" ON expenses[\s\S]*?FOR UPDATE[\s\S]*?USING\s*\(([\s\S]*?)\)\s*WITH CHECK\s*\(([\s\S]*?)\);/i,
     );
     expect(updatePolicy).not.toBeNull();
     expect(updatePolicy![1]).toMatch(/EXISTS\s*\(\s*SELECT 1 FROM public\.trips t[\s\S]*?expenses\.id::TEXT = ANY\(t\.expense_ids\)/i);
@@ -60,7 +60,7 @@ describe("invitation model: decline, context, and trip expenses acceptance (Issu
     expect(setupSql).toMatch(/CREATE TRIGGER sync_trip_expenses_accepted_wallets/i);
     // In accept_invitation for trip:
     const acceptFunc = setupSql.match(
-      /CREATE OR REPLACE FUNCTION public\.accept_invitation[\s\S]*?\$\$/i,
+      /CREATE OR REPLACE FUNCTION public\.accept_invitation[\s\S]*?\$\$;/i,
     );
     expect(acceptFunc).not.toBeNull();
     expect(acceptFunc![0]).toMatch(/ELSIF p_entity_type = 'trip' THEN[\s\S]*?UPDATE public\.expenses[\s\S]*?accepted_wallets/i);
@@ -68,7 +68,7 @@ describe("invitation model: decline, context, and trip expenses acceptance (Issu
 
   it("authorizes mark_share_paid for accepted trip members without extra expense acceptances", () => {
     const markSharePaid = setupSql.match(
-      /CREATE OR REPLACE FUNCTION public\.mark_share_paid[\s\S]*?\$\$/i,
+      /CREATE OR REPLACE FUNCTION public\.mark_share_paid[\s\S]*?\$\$;/i,
     );
     expect(markSharePaid).not.toBeNull();
     expect(markSharePaid![0]).toMatch(/SELECT 1 FROM public\.trips t[\s\S]*?p_expense_id::TEXT = ANY\(t\.expense_ids\)/i);

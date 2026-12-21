@@ -80,7 +80,13 @@ jest.mock("@/context/AuthContext", () => ({
   }),
 }));
 
-jest.mock("@/hooks/useToast", () => ({
+jest.mock("@/hooks/useTripShareCoverage", () => ({
+  useTripShareCoverage: () => ({ coverage: new Map(), unavailable: false }),
+}));
+
+jest.mock("@/components/ui/Modal", () => ({ Modal: () => null }));
+
+jest.mock("@/components/ui/Toast", () => ({
   useToast: () => ({
     success: jest.fn(),
     error: jest.fn(),
@@ -150,7 +156,6 @@ describe("ExpensesPage trip linking (Issue #210)", () => {
       id: "trip-999",
       name: "Road Trip",
       description: "Fun road trip",
-      currency: "XLM",
       members: [],
       expenseIds: ["exp-trip"],
       createdAt: "2026-01-01T00:00:00.000Z",

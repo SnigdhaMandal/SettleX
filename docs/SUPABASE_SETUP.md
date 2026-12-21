@@ -12,6 +12,10 @@ are refreshed by polling while a page is visible.
 
 ## 2. Load the schema and policies
 
+[Versioned migrations](../supabase/migrations) are the source of truth.
+For CLI-managed databases use `supabase db push` or, on a disposable local
+database, `supabase db reset`. For SQL Editor projects follow these steps.
+
 1. Open the project's **SQL Editor**.
 2. Run the full [`supabase-setup.sql`](../supabase-setup.sql) file from this repository.
 
@@ -19,6 +23,12 @@ The script creates the application tables and Row Level Security (RLS) policies,
 as well as the shared authentication nonce, rate-limit, and token-revocation
 stores and functions. Re-run the checked-in script when setting up a new project
 or upgrading an existing one. Do not disable RLS.
+
+For schema changes, add a migration that can be reapplied by SQL Editor
+users. Run `node scripts/generate-supabase-setup.js` and commit the generated
+file with the migration. The generator starts with the self-contained
+`20261220000000_schema_parity.sql` baseline and includes all later migrations.
+CI compares the public catalogs and exercises both installation paths.
 
 ## 3. Configure the JWT signing secret
 

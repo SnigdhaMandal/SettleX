@@ -83,6 +83,7 @@ export function useTripSettlements(tripId: string | undefined): UseTripSettlemen
 
   useEffect(() => {
     setSettlements([]);
+    setLoadedKey(null);
     setError(null);
     if (!tripId || !publicKey) {
       setIsRefreshing(false);

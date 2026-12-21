@@ -8,12 +8,12 @@ BEGIN;
 
 CREATE EXTENSION IF NOT EXISTS pgtap;
 
-SELECT plan(19);
+SELECT plan(30);
 
 -- ─── SX-031: Length and Size Constraints ─────────────────────────────────────
 
 SELECT throws_ok(
-    $$ INSERT INTO public.users (wallet_address, display_name) VALUES ('GALICE11111111111111111111111111111111111111111111111111111', repeat('a', 51)) $$,
+    $$ INSERT INTO public.users (wallet_address, display_name) VALUES ('GALICEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA', repeat('a', 51)) $$,
     '23514',
     NULL,
     'SX-031: users_display_name_check rejects display_name > 50 chars'
@@ -21,7 +21,7 @@ SELECT throws_ok(
 
 SELECT throws_ok(
     $$ INSERT INTO public.expenses (title, total_amount, currency, split_mode, paid_by_member_id, members, shares, created_by_wallet)
-       VALUES (repeat('t', 121), '100', 'XLM', 'equal', 'm1', '[]'::jsonb, '[]'::jsonb, 'GALICE11111111111111111111111111111111111111111111111111111') $$,
+       VALUES (repeat('t', 121), '100', 'XLM', 'equal', 'm1', '[]'::jsonb, '[]'::jsonb, 'GALICEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA') $$,
     '23514',
     NULL,
     'SX-031: expenses_title_check rejects title > 120 chars'
@@ -29,7 +29,7 @@ SELECT throws_ok(
 
 SELECT throws_ok(
     $$ INSERT INTO public.trips (name, members, created_by_wallet)
-       VALUES (repeat('t', 121), '[]'::jsonb, 'GALICE11111111111111111111111111111111111111111111111111111') $$,
+       VALUES (repeat('t', 121), '[]'::jsonb, 'GALICEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA') $$,
     '23514',
     NULL,
     'SX-031: trips_name_check rejects trip name > 120 chars'
@@ -39,11 +39,11 @@ SELECT throws_ok(
 
 INSERT INTO public.users (wallet_address, display_name)
 VALUES
-    ('GALICE11111111111111111111111111111111111111111111111111111', 'Alice'),
-    ('GBOB22222222222222222222222222222222222222222222222222222222', 'Bob'),
-    ('GCHARLIE3333333333333333333333333333333333333333333333333333', 'Charlie');
+    ('GALICEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA', 'Alice'),
+    ('GBOBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA', 'Bob'),
+    ('GCHARLIEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA', 'Charlie');
 
-SELECT set_config('request.jwt.claims', '{"wallet_address": "GALICE11111111111111111111111111111111111111111111111111111", "iat": 1700000000}', true);
+SELECT set_config('request.jwt.claims', '{"wallet_address": "GALICEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "iat": 1700000000}', true);
 
 INSERT INTO public.expenses (
     id, title, total_amount, currency, split_mode, paid_by_member_id,
@@ -55,24 +55,24 @@ INSERT INTO public.expenses (
     'XLM',
     'equal',
     'm-alice',
-    '[{"id":"m-alice","name":"Alice","walletAddress":"GALICE11111111111111111111111111111111111111111111111111111"},
-      {"id":"m-bob","name":"Bob","walletAddress":"GBOB22222222222222222222222222222222222222222222222222222222"}]'::jsonb,
-    '[{"memberId":"m-bob","name":"Bob","walletAddress":"GBOB22222222222222222222222222222222222222222222222222222222","amount":"50","currency":"XLM","shareType":"equal","weight":1,"percentage":"50","paid":false,"txHash":null}]'::jsonb,
-    'GALICE11111111111111111111111111111111111111111111111111111',
-    ARRAY['GALICE11111111111111111111111111111111111111111111111111111', 'GBOB22222222222222222222222222222222222222222222222222222222'],
-    ARRAY['GALICE11111111111111111111111111111111111111111111111111111']
+    '[{"id":"m-alice","name":"Alice","walletAddress":"GALICEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"},
+      {"id":"m-bob","name":"Bob","walletAddress":"GBOBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}]'::jsonb,
+    '[{"memberId":"m-bob","name":"Bob","walletAddress":"GBOBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","amount":"50","currency":"XLM","shareType":"equal","weight":1,"percentage":"50","paid":false,"txHash":null}]'::jsonb,
+    'GALICEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+    ARRAY['GALICEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA', 'GBOBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'],
+    ARRAY['GALICEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA']
 );
 
-SELECT set_config('request.jwt.claims', '{"wallet_address": "GBOB22222222222222222222222222222222222222222222222222222222", "iat": 1700000000}', true);
+SELECT set_config('request.jwt.claims', '{"wallet_address": "GBOBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "iat": 1700000000}', true);
 SELECT public.accept_invitation('expense', 'e0000000-0000-0000-0000-000000000001');
 
 -- ─── SX-026: Expense Creator Bypass Tests ────────────────────────────────────
 
-SELECT set_config('request.jwt.claims', '{"wallet_address": "GALICE11111111111111111111111111111111111111111111111111111", "iat": 1700000000}', true);
+SELECT set_config('request.jwt.claims', '{"wallet_address": "GALICEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "iat": 1700000000}', true);
 
 SELECT throws_ok(
     $$ UPDATE public.expenses
-       SET shares = '[{"memberId":"m-bob","name":"Bob","walletAddress":"GBOB22222222222222222222222222222222222222222222222222222222","amount":"50","currency":"XLM","shareType":"equal","weight":1,"percentage":"50","paid":true,"txHash":"fake"}]'::jsonb
+       SET shares = '[{"memberId":"m-bob","name":"Bob","walletAddress":"GBOBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","amount":"50","currency":"XLM","shareType":"equal","weight":1,"percentage":"50","paid":true,"txHash":"fake"}]'::jsonb
        WHERE id = 'e0000000-0000-0000-0000-000000000001' $$,
     'Expense creator cannot directly modify shares; use mark_share_paid',
     'SX-026: Creator cannot directly modify shares via UPDATE'
@@ -88,7 +88,7 @@ SELECT throws_ok(
 
 -- ─── SX-028: mark_share_paid Tests ──────────────────────────────────────────
 
-SELECT set_config('request.jwt.claims', '{"wallet_address": "GBOB22222222222222222222222222222222222222222222222222222222", "iat": 1700000000}', true);
+SELECT set_config('request.jwt.claims', '{"wallet_address": "GBOBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "iat": 1700000000}', true);
 
 SELECT lives_ok(
     $$ SELECT public.mark_share_paid(
@@ -109,8 +109,18 @@ SELECT throws_ok(
     'SX-028: Cannot re-mark an already paid share'
 );
 
+-- Verify Bob's claimed share via service_role so subsequent SX-026/SX-027/SX-029/SX-034
+-- tests observe paid = true and settled = true on expense ...0001.
+SELECT set_config('request.jwt.claims', '{"role": "service_role"}', true);
+SELECT public.mark_share_paid_verified(
+    'e0000000-0000-0000-0000-000000000001'::uuid,
+    'm-bob',
+    'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+    'GBOBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
+);
+
 -- Create second expense to test global duplicate transaction hash reuse
-SELECT set_config('request.jwt.claims', '{"wallet_address": "GALICE11111111111111111111111111111111111111111111111111111", "iat": 1700000000}', true);
+SELECT set_config('request.jwt.claims', '{"wallet_address": "GALICEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "iat": 1700000000}', true);
 
 INSERT INTO public.expenses (
     id, title, total_amount, currency, split_mode, paid_by_member_id,
@@ -122,15 +132,15 @@ INSERT INTO public.expenses (
     'XLM',
     'equal',
     'm-alice2',
-    '[{"id":"m-alice2","name":"Alice","walletAddress":"GALICE11111111111111111111111111111111111111111111111111111"},
-      {"id":"m-charlie","name":"Charlie","walletAddress":"GCHARLIE3333333333333333333333333333333333333333333333333333"}]'::jsonb,
-    '[{"memberId":"m-charlie","name":"Charlie","walletAddress":"GCHARLIE3333333333333333333333333333333333333333333333333333","amount":"30","currency":"XLM","shareType":"equal","weight":1,"percentage":"50","paid":false,"txHash":null}]'::jsonb,
-    'GALICE11111111111111111111111111111111111111111111111111111',
-    ARRAY['GALICE11111111111111111111111111111111111111111111111111111', 'GCHARLIE3333333333333333333333333333333333333333333333333333'],
-    ARRAY['GALICE11111111111111111111111111111111111111111111111111111']
+    '[{"id":"m-alice2","name":"Alice","walletAddress":"GALICEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"},
+      {"id":"m-charlie","name":"Charlie","walletAddress":"GCHARLIEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}]'::jsonb,
+    '[{"memberId":"m-charlie","name":"Charlie","walletAddress":"GCHARLIEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","amount":"30","currency":"XLM","shareType":"equal","weight":1,"percentage":"50","paid":false,"txHash":null}]'::jsonb,
+    'GALICEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+    ARRAY['GALICEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA', 'GCHARLIEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'],
+    ARRAY['GALICEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA']
 );
 
-SELECT set_config('request.jwt.claims', '{"wallet_address": "GCHARLIE3333333333333333333333333333333333333333333333333333", "iat": 1700000000}', true);
+SELECT set_config('request.jwt.claims', '{"wallet_address": "GCHARLIEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "iat": 1700000000}', true);
 SELECT public.accept_invitation('expense', 'e0000000-0000-0000-0000-000000000002');
 
 SELECT throws_ok(
@@ -144,7 +154,7 @@ SELECT throws_ok(
 );
 
 -- Creator manual override marks share paid and flags it with manual: true (SX-028)
-SELECT set_config('request.jwt.claims', '{"wallet_address": "GALICE11111111111111111111111111111111111111111111111111111", "iat": 1700000000}', true);
+SELECT set_config('request.jwt.claims', '{"wallet_address": "GALICEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "iat": 1700000000}', true);
 
 SELECT lives_ok(
     $$ SELECT public.mark_share_paid(
@@ -163,7 +173,7 @@ SELECT results_eq(
 
 -- ─── SX-026: Financial Terms Freeze ──────────────────────────────────────────
 
-SELECT set_config('request.jwt.claims', '{"wallet_address": "GALICE11111111111111111111111111111111111111111111111111111", "iat": 1700000000}', true);
+SELECT set_config('request.jwt.claims', '{"wallet_address": "GALICEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "iat": 1700000000}', true);
 
 SELECT throws_ok(
     $$ UPDATE public.expenses
@@ -188,12 +198,17 @@ INSERT INTO public.trips (
 ) VALUES (
     't0000000-0000-0000-0000-000000000001',
     'Weekend Trip',
-    '[{"id":"m-alice","name":"Alice","walletAddress":"GALICE11111111111111111111111111111111111111111111111111111"},
-      {"id":"m-bob","name":"Bob","walletAddress":"GBOB22222222222222222222222222222222222222222222222222222222"}]'::jsonb,
-    ARRAY['e0000000-0000-0000-0000-000000000001'],
-    'GALICE11111111111111111111111111111111111111111111111111111',
-    ARRAY['GALICE11111111111111111111111111111111111111111111111111111', 'GBOB22222222222222222222222222222222222222222222222222222222'],
-    ARRAY['GALICE11111111111111111111111111111111111111111111111111111']
+    '[{"id":"m-alice","name":"Alice","walletAddress":"GALICEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"},
+      {"id":"m-bob","name":"Bob","walletAddress":"GBOBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}]'::jsonb,
+    ARRAY[]::TEXT[],
+    'GALICEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+    ARRAY['GALICEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA', 'GBOBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'],
+    ARRAY['GALICEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA']
+);
+
+SELECT public.add_expense_to_trip(
+    't0000000-0000-0000-0000-000000000001'::uuid,
+    'e0000000-0000-0000-0000-000000000001'::uuid
 );
 
 SELECT throws_ok(
@@ -230,8 +245,8 @@ SELECT throws_ok(
 
 SELECT throws_ok(
     $$ UPDATE public.trips
-       SET members = '[{"id":"m-alice","name":"Alice","walletAddress":"GALICE11111111111111111111111111111111111111111111111111111"},
-                       {"id":"m-charlie","name":"Charlie","walletAddress":"GCHARLIE3333333333333333333333333333333333333333333333333333"}]'::jsonb
+       SET members = '[{"id":"m-alice","name":"Alice","walletAddress":"GALICEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"},
+                       {"id":"m-charlie","name":"Charlie","walletAddress":"GCHARLIEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}]'::jsonb
        WHERE id = 't0000000-0000-0000-0000-000000000001' $$,
     'member_wallets must exactly match trip members',
     'SX-027: Trip creator cannot desync members and member_wallets'
@@ -239,9 +254,9 @@ SELECT throws_ok(
 
 SELECT throws_ok(
     $$ UPDATE public.trips
-       SET members = '[{"id":"m-bob","name":"Bob","walletAddress":"GBOB22222222222222222222222222222222222222222222222222222222"},
-                       {"id":"m-charlie","name":"Charlie","walletAddress":"GCHARLIE3333333333333333333333333333333333333333333333333333"}]'::jsonb,
-           member_wallets = ARRAY['GBOB22222222222222222222222222222222222222222222222222222222', 'GCHARLIE3333333333333333333333333333333333333333333333333333']
+       SET members = '[{"id":"m-bob","name":"Bob","walletAddress":"GBOBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"},
+                       {"id":"m-charlie","name":"Charlie","walletAddress":"GCHARLIEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}]'::jsonb,
+           member_wallets = ARRAY['GBOBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA', 'GCHARLIEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA']
        WHERE id = 't0000000-0000-0000-0000-000000000001' $$,
     'Creator cannot be removed from member_wallets',
     'SX-027: Trip creator cannot remove themselves from trip'
@@ -249,7 +264,7 @@ SELECT throws_ok(
 
 -- ─── SX-029: Trip expense_ids Injection Tests ────────────────────────────────
 
-SELECT set_config('request.jwt.claims', '{"wallet_address": "GBOB22222222222222222222222222222222222222222222222222222222", "iat": 1700000000}', true);
+SELECT set_config('request.jwt.claims', '{"wallet_address": "GBOBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "iat": 1700000000}', true);
 SELECT public.accept_invitation('trip', 't0000000-0000-0000-0000-000000000001');
 
 SELECT throws_ok(
@@ -277,7 +292,7 @@ SELECT throws_ok(
     'SX-029: Foreign expense via add_expense_to_trip rejected'
 );
 
-SELECT set_config('request.jwt.claims', '{"wallet_address": "GALICE11111111111111111111111111111111111111111111111111111", "iat": 1700000000}', true);
+SELECT set_config('request.jwt.claims', '{"wallet_address": "GALICEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "iat": 1700000000}', true);
 
 SELECT lives_ok(
     $$ UPDATE public.trips
@@ -296,11 +311,11 @@ SELECT throws_ok(
 
 -- ─── SX-030: Share and Version Tampering Tests ───────────────────────────────
 
-SELECT set_config('request.jwt.claims', '{"wallet_address": "GCHARLIE3333333333333333333333333333333333333333333333333333", "iat": 1700000000}', true);
+SELECT set_config('request.jwt.claims', '{"wallet_address": "GCHARLIEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "iat": 1700000000}', true);
 
 SELECT throws_ok(
     $$ UPDATE public.expenses
-       SET shares = '[{"memberId":"m-charlie","name":"Hacked Name","walletAddress":"GCHARLIE3333333333333333333333333333333333333333333333333333","amount":"30","currency":"XLM","shareType":"equal","weight":1,"percentage":"50","paid":false,"txHash":null}]'::jsonb
+       SET shares = '[{"memberId":"m-charlie","name":"Hacked Name","walletAddress":"GCHARLIEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","amount":"30","currency":"XLM","shareType":"equal","weight":1,"percentage":"50","paid":false,"txHash":null}]'::jsonb
        WHERE id = 'e0000000-0000-0000-0000-000000000002' $$,
     'Cannot modify share attributes or allocation',
     'SX-030: Non-creator cannot tamper with share name or attributes'
@@ -317,7 +332,7 @@ SELECT throws_ok(
 
 -- ─── SX-034: Expense Creator Bypass Protection Tests (Issue #186) ───────────
 
-SELECT set_config('request.jwt.claims', '{"wallet_address": "GALICE11111111111111111111111111111111111111111111111111111", "iat": 1700000000}', true);
+SELECT set_config('request.jwt.claims', '{"wallet_address": "GALICEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "iat": 1700000000}', true);
 
 -- 1. Creator cannot mark paid without a valid hash
 SELECT throws_ok(
@@ -332,7 +347,7 @@ SELECT throws_ok(
 
 SELECT throws_ok(
     $$ UPDATE public.expenses
-       SET shares = '[{"memberId":"m-charlie","name":"Charlie","walletAddress":"GCHARLIE3333333333333333333333333333333333333333333333333333","amount":"30","currency":"XLM","shareType":"equal","weight":1,"percentage":"50","paid":true,"txHash":null}]'::jsonb
+       SET shares = '[{"memberId":"m-charlie","name":"Charlie","walletAddress":"GCHARLIEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","amount":"30","currency":"XLM","shareType":"equal","weight":1,"percentage":"50","paid":true,"txHash":null}]'::jsonb
        WHERE id = 'e0000000-0000-0000-0000-000000000002' $$,
     'Expense creator cannot directly modify shares; use mark_share_paid',
     'SX-034: Creator cannot directly mark paid without a valid hash'
@@ -341,7 +356,7 @@ SELECT throws_ok(
 -- 2. Creator cannot unmark a paid share
 SELECT throws_ok(
     $$ UPDATE public.expenses
-       SET shares = '[{"memberId":"m-bob","name":"Bob","walletAddress":"GBOB22222222222222222222222222222222222222222222222222222222","amount":"50","currency":"XLM","shareType":"equal","weight":1,"percentage":"50","paid":false,"txHash":null}]'::jsonb
+       SET shares = '[{"memberId":"m-bob","name":"Bob","walletAddress":"GBOBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","amount":"50","currency":"XLM","shareType":"equal","weight":1,"percentage":"50","paid":false,"txHash":null}]'::jsonb
        WHERE id = 'e0000000-0000-0000-0000-000000000001' $$,
     'Cannot unmark a paid share',
     'SX-034: Creator cannot unmark a paid share'
@@ -363,6 +378,64 @@ SELECT throws_ok(
        WHERE id = 'e0000000-0000-0000-0000-000000000001' $$,
     'Cannot reopen a settled expense',
     'SX-034: Creator cannot reopen a settled expense'
+);
+
+-- ─── Issue #352: Creditor-Only Manual Confirmation Tests ─────────────────────
+
+SELECT set_config('request.jwt.claims', '{"wallet_address": "GALICE11111111111111111111111111111111111111111111111111111", "iat": 1700000000}', true);
+
+INSERT INTO public.expenses (
+    id, title, total_amount, currency, split_mode, paid_by_member_id,
+    members, shares, created_by_wallet, member_wallets, accepted_wallets
+) VALUES (
+    'e0000000-0000-0000-0000-000000000003',
+    'Hotel',
+    '90',
+    'XLM',
+    'equal',
+    'm-bob3',
+    '[{"id":"m-alice3","name":"Alice","walletAddress":"GALICE11111111111111111111111111111111111111111111111111111"},
+      {"id":"m-bob3","name":"Bob","walletAddress":"GBOB22222222222222222222222222222222222222222222222222222222"},
+      {"id":"m-charlie3","name":"Charlie","walletAddress":"GCHARLIE3333333333333333333333333333333333333333333333333333"}]'::jsonb,
+    '[{"memberId":"m-alice3","name":"Alice","walletAddress":"GALICE11111111111111111111111111111111111111111111111111111","amount":"30","currency":"XLM","shareType":"equal","weight":1,"percentage":"33.33","paid":false,"txHash":null},
+      {"memberId":"m-charlie3","name":"Charlie","walletAddress":"GCHARLIE3333333333333333333333333333333333333333333333333333","amount":"30","currency":"XLM","shareType":"equal","weight":1,"percentage":"33.33","paid":false,"txHash":null}]'::jsonb,
+    'GALICE11111111111111111111111111111111111111111111111111111',
+    ARRAY['GALICE11111111111111111111111111111111111111111111111111111', 'GBOB22222222222222222222222222222222222222222222222222222222', 'GCHARLIE3333333333333333333333333333333333333333333333333333'],
+    ARRAY['GALICE11111111111111111111111111111111111111111111111111111']
+);
+
+SELECT set_config('request.jwt.claims', '{"wallet_address": "GBOB22222222222222222222222222222222222222222222222222222222", "iat": 1700000000}', true);
+SELECT public.accept_invitation('expense', 'e0000000-0000-0000-0000-000000000003');
+
+-- Creator (Alice) who is not the creditor (Bob) cannot mark Charlie's share as paid
+SELECT set_config('request.jwt.claims', '{"wallet_address": "GALICE11111111111111111111111111111111111111111111111111111", "iat": 1700000000}', true);
+
+SELECT throws_ok(
+    $$ SELECT public.mark_share_paid(
+           'e0000000-0000-0000-0000-000000000003'::uuid,
+           'm-charlie3',
+           'dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd'
+       ) $$,
+    'Not authorized to mark this share as paid',
+    'Issue #352: Non-creditor creator cannot mark another member share as paid'
+);
+
+-- Creditor (Bob) who is not the creator (Alice) can manually confirm Charlie's share and is recorded
+SELECT set_config('request.jwt.claims', '{"wallet_address": "GBOB22222222222222222222222222222222222222222222222222222222", "iat": 1700000000}', true);
+
+SELECT lives_ok(
+    $$ SELECT public.mark_share_paid(
+           'e0000000-0000-0000-0000-000000000003'::uuid,
+           'm-charlie3',
+           'dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd'
+       ) $$,
+    'Issue #352: Creditor can manually confirm another member share'
+);
+
+SELECT results_eq(
+    $$ SELECT shares->1->>'paidBy', (shares->1->>'manual')::boolean FROM public.expenses WHERE id = 'e0000000-0000-0000-0000-000000000003' $$,
+    $$ VALUES ('GBOB22222222222222222222222222222222222222222222222222222222', true) $$,
+    'Issue #352: Manual confirmation records creditor wallet in paidBy and sets manual=true'
 );
 
 SELECT * FROM finish();
