@@ -64,7 +64,8 @@ describe("buildQRPaymentURI (SEP-0007)", () => {
 
   it("percent-encodes with %20, never +", () => {
     const uri = buildQRPaymentURI({ destination: CREDITOR, amount: "1", memo: "a b+c" });
-    expect(uri).not.toContain("+");
+    // The web+stellar scheme contains a literal plus. Only check the query.
+    expect(new URL(uri).search).not.toContain("+");
     expect(uri).toContain("memo=a%20b%2Bc");
     expect(uri).toContain("network_passphrase=Test%20SDF%20Network%20%3B%20September%202015");
     expect(parseQRPaymentURI(uri).memo).toBe("a b+c");
@@ -96,6 +97,20 @@ describe("the QR shown on a share pays the creditor on the right network", () =>
 
   beforeEach(() => {
     mockQrValues.length = 0;
+  });
+
+  it("removes an open QR code when the next poll covers the share", () => {
+    const props = {
+      share, expenseId: "exp-1", index: 0, onPay: jest.fn(),
+      connectedWalletAddress: DEBTOR, payerWalletAddress: CREDITOR,
+    };
+    const { rerender } = render(<PaymentRow {...props} />);
+    fireEvent.click(screen.getByRole("button", { name: /qr code/i }));
+    expect(screen.getByTestId("qr-svg")).toBeTruthy();
+
+    rerender(<PaymentRow {...props} netSettled="net-transfer" />);
+    expect(screen.queryByTestId("qr-svg")).toBeNull();
+    expect(screen.queryByRole("button", { name: /qr code/i })).toBeNull();
   });
 
   it("encodes the creditor as destination and the testnet passphrase", () => {

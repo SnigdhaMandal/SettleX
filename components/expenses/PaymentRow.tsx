@@ -283,7 +283,7 @@ export function PaymentRow({
         </div>
 
         {/* QR sends funds to the bill payer, not the share owner */}
-        {!isPaidVerified && !hasPendingPayment && isMyRow && payerWalletAddress && memo && (
+        {!settled && onPay && !hasPendingPayment && isMyRow && payerWalletAddress && memo && (
           <div className="pl-11 flex flex-col gap-2">
             <QRToggle
               data={{ destination: payerWalletAddress, amount: share.amount, memo }}

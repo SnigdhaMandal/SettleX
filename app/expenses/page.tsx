@@ -15,6 +15,7 @@ import { useWallet } from "@/hooks/useWallet";
 import { useAuth } from "@/context/AuthContext";
 import { useExpense } from "@/hooks/useExpense";
 import { usePayment } from "@/hooks/usePayment";
+import { useTripShareCoverage } from "@/hooks/useTripShareCoverage";
 import { useTrip } from "@/hooks/useTrip";
 import { ConnectWalletButton } from "@/components/wallet/ConnectWalletButton";
 import { AuthGuard } from "@/components/auth/AuthGuard";
@@ -33,7 +34,7 @@ function ExpenseCard({
   expense,
   onDelete,
   currentUserPublicKey,
-  owningTrip: propOwningTrip,
+  owningTrip,
 }: {
   expense: Expense;
   onDelete: (id: string) => void;
@@ -43,8 +44,14 @@ function ExpenseCard({
   const [expanded, setExpanded] = useState(false);
   const [payingShareId, setPayingShareId] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const { trips } = useTrip();
-  const owningTrip = propOwningTrip ?? trips.find((t) => t.expenseIds.includes(expense.id));
+  const { expenses } = useExpense();
+  const { isLoading: tripsLoading } = useTrip();
+  // Only poll settlement history while the card exposes payment controls.
+  const { coverage, unavailable, error, refresh } = useTripShareCoverage(
+    expanded ? owningTrip : undefined,
+    expenses,
+  );
+  const netSettledShares = coverage.get(expense.id);
 
   // Only the payer (the person who created/paid the expense) can delete it.
   const payerMember = expense.members.find((m) => m.id === expense.paidByMemberId);
@@ -52,9 +59,9 @@ function ExpenseCard({
     !!currentUserPublicKey &&
     !!payerMember?.walletAddress &&
     payerMember.walletAddress === currentUserPublicKey;
-  const { payShare, reconcileQrPayment, paymentState, reset, retryOnChainRecord, retryRecording, pendingShareIds } = usePayment({ expenseId: expense.id });
+  const { payShare, reconcileQrPayment, paymentState, reset, retryOnChainRecord, retryRecording, pendingShareIds } = usePayment({ expenseId: expense.id, netSettledShares });
 
-  const paidCount = expense.shares.filter((s) => s.paid).length;
+  const paidCount = expense.shares.filter((s) => s.paid || netSettledShares?.has(s.memberId)).length;
   const payer = expense.members.find((m) => m.id === expense.paidByMemberId);
   const createdAt = new Date(expense.createdAt).toLocaleDateString("en-US", {
     month: "short",
@@ -177,6 +184,12 @@ function ExpenseCard({
                 </p>
               )}
 
+              {owningTrip && error && (
+                <p role="alert" className="mb-3 text-sm text-red-700">
+                  Unable to check trip settlements.{" "}
+                  <button className="underline" onClick={() => void refresh()}>Retry</button>
+                </p>
+              )}
               <SplitCalculator
                 shares={expense.shares}
                 expenseId={expense.id}
@@ -188,6 +201,8 @@ function ExpenseCard({
                 onReconcileQr={handleReconcileQr}
                 payingShareId={payingShareId ?? undefined}
                 pendingShareIds={pendingShareIds}
+                netSettledShares={netSettledShares}
+                disablePay={tripsLoading || unavailable}
                 connectedWalletAddress={currentUserPublicKey}
               />
 

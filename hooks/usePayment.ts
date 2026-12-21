@@ -13,6 +13,10 @@ import { signXDR } from "@/lib/freighter";
 import { shareMemo } from "@/lib/stellar/memo";
 import { useWallet } from "@/hooks/useWallet";
 import { useExpense } from "@/hooks/useExpense";
+import { useTrip } from "@/hooks/useTrip";
+import { fetchTripSettlements } from "@/lib/settlement/tripSettlements";
+import { fetchTripPaymentHistory } from "@/lib/stellar/events";
+import { netSettledShares as computeCoverage, type NetSettledReason } from "@/lib/settlement/netBalance";
 import { useToast } from "@/components/ui/Toast";
 import {
   NETWORK_PASSPHRASE,
@@ -59,6 +63,7 @@ export type PaymentState =
 
 interface UsePaymentOpts {
   expenseId: string;
+  netSettledShares?: ReadonlyMap<string, NetSettledReason>;
 }
 
 interface PayShareParams {
@@ -92,7 +97,7 @@ function isAlreadyRecorded(err: unknown): boolean {
 const DO_NOT_PAY_AGAIN =
   "Your XLM transfer went through. Retry recording — do not pay again.";
 
-export function usePayment({ expenseId }: UsePaymentOpts) {
+export function usePayment({ expenseId, netSettledShares }: UsePaymentOpts) {
   const {
     publicKey,
     refreshBalance,
@@ -100,7 +105,8 @@ export function usePayment({ expenseId }: UsePaymentOpts) {
     expectedNetwork,
     reconcile,
   } = useWallet();
-  const { markSharePaid } = useExpense();
+  const { expenses, markSharePaid } = useExpense();
+  const { trips, isLoading: tripsLoading } = useTrip();
   const { success: toastSuccess, error: toastError, info: toastInfo } = useToast();
 
   const [paymentState, setPaymentState] = useState<PaymentState>({ status: "idle" });
@@ -368,6 +374,37 @@ export function usePayment({ expenseId }: UsePaymentOpts) {
     toastSuccess,
   ]);
 
+  // The contract records settle-up transfers under separate expense IDs.
+  // Recheck direct calls and payments initiated between settlement polls.
+  const canPayDirectly = useCallback(async (memberId: string, tripId?: string) => {
+    const covered = () => {
+      toastError("Already settled", "Trip netting already covers this share.");
+      return false;
+    };
+    const unavailable = () => {
+      toastError("Payment blocked", "Unable to verify trip settlements. Please try again.");
+      return false;
+    };
+    if (netSettledShares?.has(memberId)) return covered();
+    if (!publicKey || tripsLoading) return unavailable();
+
+    // Resolve membership independently of the optional transaction metadata.
+    const linked = trips.filter((trip) => trip.expenseIds.includes(expenseId));
+    if (tripId && !linked.some((trip) => trip.id === tripId)) return unavailable();
+    for (const trip of linked) {
+      const tripExpenses = expenses.filter((expense) => trip.expenseIds.includes(expense.id));
+      if (!tripExpenses.some((expense) => expense.id === expenseId)) return unavailable();
+      const [result, events] = await Promise.all([
+        fetchTripSettlements(publicKey, trip.id),
+        fetchTripPaymentHistory(trip.id, publicKey),
+      ]);
+      if (!result.ok) return unavailable();
+      const coverage = computeCoverage(tripExpenses, result.settlements, events);
+      if (coverage.has(`${expenseId}:${memberId}`)) return covered();
+    }
+    return true;
+  }, [expenseId, expenses, netSettledShares, publicKey, toastError, trips, tripsLoading]);
+
   const payShare = useCallback(
     async ({ share, payerWalletAddress, tripId }: PayShareParams) => {
       if (inFlightRef.current) return;
@@ -409,6 +446,7 @@ export function usePayment({ expenseId }: UsePaymentOpts) {
           return;
         }
         if (!(await hasCurrentPaymentNetwork("paying"))) return;
+        if (!(await canPayDirectly(share.memberId, tripId))) return;
 
         // Pre-flight: check if already settled on-chain before building the TX.
         // Keyed by the debtor, the same account record_payment records below.
@@ -604,6 +642,7 @@ export function usePayment({ expenseId }: UsePaymentOpts) {
     [
       reconcile,
       publicKey,
+      canPayDirectly,
       pendingByMember,
       hasCurrentPaymentNetwork,
       expenseId,
@@ -665,6 +704,7 @@ export function usePayment({ expenseId }: UsePaymentOpts) {
 
       inFlightRef.current = true;
       try {
+        if (!(await canPayDirectly(share.memberId, tripId))) return false;
         setPaymentState({ status: "verifying", hash: txHash });
         const verified = await verifyQrSharePayment({
           txHash,
@@ -737,6 +777,7 @@ export function usePayment({ expenseId }: UsePaymentOpts) {
     },
     [
       publicKey,
+      canPayDirectly,
       pendingByMember,
       expenseId,
       persistPending,

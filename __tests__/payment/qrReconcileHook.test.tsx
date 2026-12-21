@@ -18,6 +18,13 @@ jest.mock("@/lib/stellar/contract", () => ({
 }));
 jest.mock("@/lib/freighter", () => ({ signXDR: jest.fn() }));
 jest.mock("@/hooks/useWallet", () => ({ useWallet: jest.fn() }));
+jest.mock("@/hooks/useTrip", () => ({
+  useTrip: () => ({ trips: [{ id: "trip-1", expenseIds: [EXPENSE_ID] }] }),
+}));
+jest.mock("@/lib/settlement/tripSettlements", () => ({
+  fetchTripSettlements: async () => ({ ok: true, settlements: [] }),
+}));
+jest.mock("@/lib/stellar/events", () => ({ fetchTripPaymentHistory: async () => [] }));
 jest.mock("@/hooks/useExpense", () => ({ useExpense: jest.fn() }));
 jest.mock("@/components/ui/Toast", () => ({ useToast: jest.fn() }));
 jest.mock("@/lib/supabase/session", () => ({
@@ -77,9 +84,27 @@ describe("usePayment.reconcileQrPayment", () => {
       isNetworkCompatible: true,
       expectedNetwork: "TESTNET",
     });
-    mockedUseExpense.mockReturnValue({ markSharePaid: mockMarkSharePaid });
+    mockedUseExpense.mockReturnValue({
+      expenses: [{ id: EXPENSE_ID, shares: [share], paidByMemberId: "payer", members: [{ id: "payer" }] }],
+      markSharePaid: mockMarkSharePaid,
+    });
     mockedUseToast.mockReturnValue({ success: jest.fn(), error: toastError, info: jest.fn() });
     jest.mocked(recordPaymentOnChain).mockResolvedValue({ success: true, ledger: 901 });
+  });
+
+  it("rejects a covered share before verifying or recording a QR transfer", async () => {
+    mockHorizon(shareMemo(EXPENSE_ID, share.memberId));
+    const { result } = renderHook(() => usePayment({
+      expenseId: EXPENSE_ID,
+      netSettledShares: new Map([[share.memberId, "offset"]]),
+    }));
+    await act(async () => {
+      expect(await result.current.reconcileQrPayment({
+        share, payerWalletAddress: CREDITOR, txHash: HASH,
+      })).toBe(false);
+    });
+    expect(global.fetch).not.toHaveBeenCalled();
+    expect(mockMarkSharePaid).not.toHaveBeenCalled();
   });
 
   it("records a verified QR payment as paid, on-chain and in the database", async () => {
