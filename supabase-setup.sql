@@ -1377,7 +1377,8 @@ BEGIN
                        AND v_caller = ANY(NEW.accepted_wallets)
                    )
                    OR (
-                       v_caller = ANY(OLD.accepted_wallets)
+                       v_via_rpc
+                       AND v_caller = ANY(OLD.accepted_wallets)
                        AND NEW.accepted_wallets <@ OLD.accepted_wallets
                        AND OLD.accepted_wallets <@ pg_catalog.array_append(NEW.accepted_wallets, v_caller)
                        AND pg_catalog.cardinality(NEW.accepted_wallets) = pg_catalog.cardinality(OLD.accepted_wallets) - 1
@@ -1693,6 +1694,7 @@ DECLARE
     v_is_creator BOOLEAN;
     v_unsettled_count INTEGER;
     v_expected_wallets TEXT[];
+    v_via_rpc BOOLEAN := false;
 BEGIN
     v_caller := public.settlex_wallet();
 
@@ -1717,15 +1719,29 @@ BEGIN
     END IF;
 
     v_is_creator := (v_caller = OLD.created_by_wallet);
+    v_via_rpc := (COALESCE(pg_catalog.current_setting('settlex.via_rpc', true), 'off') = 'on');
 
-    -- Acceptance is an append-only, self-service transition
+    -- Acceptance is an append-only self-service transition; removal is allowed only via decline_invitation / leave_trip RPC (Issue #354)
     IF NEW.accepted_wallets IS DISTINCT FROM OLD.accepted_wallets THEN
         IF v_is_creator
            OR NOT (v_caller = ANY(OLD.member_wallets))
-           OR v_caller = ANY(OLD.accepted_wallets)
-           OR NOT (OLD.accepted_wallets <@ NEW.accepted_wallets)
-           OR pg_catalog.cardinality(NEW.accepted_wallets) <> pg_catalog.cardinality(OLD.accepted_wallets) + 1
-           OR NOT (v_caller = ANY(NEW.accepted_wallets)) THEN
+           OR NOT (
+               (
+                   NOT (v_caller = ANY(OLD.accepted_wallets))
+                   AND OLD.accepted_wallets <@ NEW.accepted_wallets
+                   AND NEW.accepted_wallets <@ pg_catalog.array_append(OLD.accepted_wallets, v_caller)
+                   AND pg_catalog.cardinality(NEW.accepted_wallets) = pg_catalog.cardinality(OLD.accepted_wallets) + 1
+                   AND v_caller = ANY(NEW.accepted_wallets)
+               )
+               OR (
+                   v_via_rpc
+                   AND v_caller = ANY(OLD.accepted_wallets)
+                   AND NEW.accepted_wallets <@ OLD.accepted_wallets
+                   AND OLD.accepted_wallets <@ pg_catalog.array_append(NEW.accepted_wallets, v_caller)
+                   AND pg_catalog.cardinality(NEW.accepted_wallets) = pg_catalog.cardinality(OLD.accepted_wallets) - 1
+                   AND NOT (v_caller = ANY(NEW.accepted_wallets))
+               )
+           ) THEN
             RAISE EXCEPTION 'A wallet may only accept its own pending trip invitation';
         END IF;
 
@@ -1739,7 +1755,10 @@ BEGIN
            OR NEW.member_wallets IS DISTINCT FROM OLD.member_wallets THEN
             RAISE EXCEPTION 'Accepting an invitation cannot modify the trip';
         END IF;
-        RETURN NEW;
+
+        IF NEW.declined_wallets IS NOT DISTINCT FROM OLD.declined_wallets THEN
+            RETURN NEW;
+        END IF;
     END IF;
 
     -- Declining / leaving a trip
@@ -2342,6 +2361,9 @@ AS $$
 DECLARE
     v_caller TEXT;
     v_updated_id UUID;
+    v_expense public.expenses%ROWTYPE;
+    v_trip public.trips%ROWTYPE;
+    v_net_balance_stroops BIGINT;
 BEGIN
     v_caller := public.settlex_wallet();
     IF v_caller IS NULL THEN
@@ -2349,23 +2371,155 @@ BEGIN
     END IF;
 
     IF p_entity_type = 'expense' THEN
-        UPDATE public.expenses
-        SET declined_wallets = pg_catalog.array_append(declined_wallets, v_caller),
-            accepted_wallets = pg_catalog.array_remove(accepted_wallets, v_caller)
+        SELECT * INTO v_expense
+        FROM public.expenses
         WHERE id = p_entity_id
-          AND v_caller = ANY(member_wallets)
-          AND NOT (v_caller = ANY(declined_wallets))
-          AND v_caller <> created_by_wallet
-        RETURNING id INTO v_updated_id;
+        FOR UPDATE;
+
+        IF NOT FOUND
+           OR NOT (v_caller = ANY(v_expense.member_wallets))
+           OR v_caller = ANY(v_expense.declined_wallets)
+           OR v_caller = v_expense.created_by_wallet THEN
+            RAISE EXCEPTION 'Pending invitation not found';
+        END IF;
+
+        -- Accepted members cannot leave an expense while they still owe an unpaid share (Issue #354).
+        -- Pending invitees may always decline without consent.
+        IF v_caller = ANY(v_expense.accepted_wallets) THEN
+            IF EXISTS (
+                SELECT 1
+                FROM pg_catalog.jsonb_array_elements(v_expense.shares) AS s
+                WHERE COALESCE((s->>'paid')::BOOLEAN, false) = false
+                  AND (
+                      NULLIF(s->>'walletAddress', '') = v_caller
+                      OR EXISTS (
+                          SELECT 1
+                          FROM pg_catalog.jsonb_array_elements(v_expense.members) AS m
+                          WHERE m->>'id' = s->>'memberId'
+                            AND m->>'walletAddress' = v_caller
+                      )
+                  )
+            ) THEN
+                RAISE EXCEPTION 'Cannot leave expense with an unpaid share';
+            END IF;
+        END IF;
+
+        PERFORM pg_catalog.set_config('settlex.via_rpc', 'on', true);
+        BEGIN
+            UPDATE public.expenses
+            SET declined_wallets = pg_catalog.array_append(declined_wallets, v_caller),
+                accepted_wallets = pg_catalog.array_remove(accepted_wallets, v_caller)
+            WHERE id = p_entity_id
+              AND v_caller = ANY(member_wallets)
+              AND NOT (v_caller = ANY(declined_wallets))
+              AND v_caller <> created_by_wallet
+            RETURNING id INTO v_updated_id;
+            PERFORM pg_catalog.set_config('settlex.via_rpc', 'off', true);
+        EXCEPTION WHEN OTHERS THEN
+            PERFORM pg_catalog.set_config('settlex.via_rpc', 'off', true);
+            RAISE;
+        END;
     ELSIF p_entity_type = 'trip' THEN
-        UPDATE public.trips
-        SET declined_wallets = pg_catalog.array_append(declined_wallets, v_caller),
-            accepted_wallets = pg_catalog.array_remove(accepted_wallets, v_caller)
+        SELECT * INTO v_trip
+        FROM public.trips
         WHERE id = p_entity_id
-          AND v_caller = ANY(member_wallets)
-          AND NOT (v_caller = ANY(declined_wallets))
-          AND v_caller <> created_by_wallet
-        RETURNING id INTO v_updated_id;
+        FOR UPDATE;
+
+        IF NOT FOUND
+           OR NOT (v_caller = ANY(v_trip.member_wallets))
+           OR v_caller = ANY(v_trip.declined_wallets)
+           OR v_caller = v_trip.created_by_wallet THEN
+            RAISE EXCEPTION 'Pending invitation not found';
+        END IF;
+
+        -- Accepted members may leave a trip only when they have no open net debt (Issue #354).
+        -- Pending invitees may always decline.
+        IF v_caller = ANY(v_trip.accepted_wallets) THEN
+            WITH trip_expense_rows AS (
+                SELECT e.id, e.paid_by_member_id, e.members, e.shares
+                FROM public.expenses e
+                WHERE e.id::TEXT = ANY(v_trip.expense_ids)
+                   OR EXISTS (
+                       SELECT 1
+                       FROM public.trip_expenses te
+                       WHERE te.trip_id = p_entity_id
+                         AND te.expense_id = e.id
+                   )
+            ),
+            open_debts AS (
+                SELECT
+                    COALESCE(
+                        NULLIF(s->>'walletAddress', ''),
+                        (
+                            SELECT NULLIF(m->>'walletAddress', '')
+                            FROM pg_catalog.jsonb_array_elements(e.members) AS m
+                            WHERE m->>'id' = s->>'memberId'
+                            LIMIT 1
+                        )
+                    ) AS debtor_wallet,
+                    (
+                        SELECT NULLIF(m->>'walletAddress', '')
+                        FROM pg_catalog.jsonb_array_elements(e.members) AS m
+                        WHERE m->>'id' = e.paid_by_member_id
+                        LIMIT 1
+                    ) AS creditor_wallet,
+                    pg_catalog.round((s->>'amount')::NUMERIC * 10000000)::BIGINT AS stroops
+                FROM trip_expense_rows e,
+                     pg_catalog.jsonb_array_elements(e.shares) AS s
+                WHERE s->>'memberId' <> e.paid_by_member_id
+                  AND COALESCE((s->>'paid')::BOOLEAN, false) = false
+            ),
+            share_delta AS (
+                SELECT COALESCE(
+                    pg_catalog.sum(
+                        CASE
+                            WHEN creditor_wallet = v_caller AND debtor_wallet IS DISTINCT FROM v_caller THEN stroops
+                            WHEN debtor_wallet = v_caller AND creditor_wallet IS DISTINCT FROM v_caller THEN -stroops
+                            ELSE 0
+                        END
+                    ),
+                    0
+                )::BIGINT AS bal
+                FROM open_debts
+            ),
+            settlement_delta AS (
+                SELECT COALESCE(
+                    pg_catalog.sum(
+                        CASE
+                            WHEN from_wallet = v_caller THEN pg_catalog.round(amount::NUMERIC * 10000000)::BIGINT
+                            WHEN to_wallet = v_caller THEN -pg_catalog.round(amount::NUMERIC * 10000000)::BIGINT
+                            ELSE 0
+                        END
+                    ),
+                    0
+                )::BIGINT AS bal
+                FROM public.trip_settlements
+                WHERE trip_id = p_entity_id
+            )
+            SELECT (sd.bal + st.bal)::BIGINT
+            INTO v_net_balance_stroops
+            FROM share_delta sd, settlement_delta st;
+
+            IF COALESCE(v_net_balance_stroops, 0) < 0 THEN
+                RAISE EXCEPTION 'Cannot leave trip with open debts';
+            END IF;
+        END IF;
+
+        PERFORM pg_catalog.set_config('settlex.via_rpc', 'on', true);
+        BEGIN
+            UPDATE public.trips
+            SET declined_wallets = pg_catalog.array_append(declined_wallets, v_caller),
+                accepted_wallets = pg_catalog.array_remove(accepted_wallets, v_caller)
+            WHERE id = p_entity_id
+              AND v_caller = ANY(member_wallets)
+              AND NOT (v_caller = ANY(declined_wallets))
+              AND v_caller <> created_by_wallet
+            RETURNING id INTO v_updated_id;
+            PERFORM pg_catalog.set_config('settlex.via_rpc', 'off', true);
+        EXCEPTION WHEN OTHERS THEN
+            PERFORM pg_catalog.set_config('settlex.via_rpc', 'off', true);
+            RAISE;
+        END;
     ELSE
         RAISE EXCEPTION 'Unknown invitation type';
     END IF;
