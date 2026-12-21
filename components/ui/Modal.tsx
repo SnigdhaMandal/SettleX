@@ -111,7 +111,8 @@ export function Modal({
                   exit={{ opacity: 0, y: 24, scale: 0.98 }}
                   transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
                   className={cn(
-                    "relative w-full pointer-events-auto",
+                    "fixed inset-x-0 bottom-0 z-[51] mx-auto w-full pointer-events-auto",
+                    "sm:top-0 sm:my-auto sm:h-fit",
                     "bg-white shadow-[0_24px_80px_-12px_rgba(0,0,0,0.2)]",
                     "border-t sm:border border-[#E5E5E5]",
                     "rounded-t-2xl sm:rounded-2xl",
