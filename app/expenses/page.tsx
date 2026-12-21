@@ -33,10 +33,12 @@ import type { Trip } from "@/types/trip";
 function ExpenseCard({
   expense,
   onDelete,
+  onEdit,
   currentUserPublicKey,
   owningTrip,
 }: {
   expense: Expense;
+  onEdit: (expense: Expense) => void;
   onDelete: (id: string) => void;
   currentUserPublicKey?: string | null;
   owningTrip?: Trip;
@@ -258,6 +260,16 @@ function ExpenseCard({
                     <span className="text-[10px] uppercase tracking-wider font-semibold text-[#CCC] break-words">
                       Split: {expense.splitMode}
                     </span>
+                    {currentUserPublicKey && expense.createdByWallet === currentUserPublicKey &&
+                      !owningTrip?.settled && !expense.settled && !expense.shares.some((s) => s.paid || s.txHash) && (
+                        <button
+                          type="button"
+                          onClick={() => onEdit(expense)}
+                          className="text-xs font-semibold text-[#0F0F14] hover:underline"
+                        >
+                          Edit expense
+                        </button>
+                      )}
                     {isOwner ? (
                       <button
                         onClick={(e) => { e.stopPropagation(); setConfirmDelete(true); }}
@@ -321,6 +333,12 @@ export default function ExpensesPage() {
   const { success: toastSuccess, error: toastError } = useToast();
   const [showForm, setShowForm] = useState(false);
 
+  const [editing, setEditing] = useState<Expense>();
+  const closeForm = () => {
+    setShowForm(false);
+    setEditing(undefined);
+  };
+
   const handleDeleteExpense = async (id: string) => {
     try {
       await deleteExpense(id);
@@ -382,6 +400,7 @@ export default function ExpensesPage() {
                       key={expense.id}
                       expense={expense}
                       owningTrip={owningTrip}
+                      onEdit={setEditing}
                       onDelete={handleDeleteExpense}
                       currentUserPublicKey={publicKey}
                     />
@@ -395,19 +414,23 @@ export default function ExpensesPage() {
         </main>
       </div>
 
-      {/* New Expense modal */}
       <Modal
-        open={showForm}
-        onClose={() => setShowForm(false)}
-        title="New Expense"
-        description="Split a bill and track who owes what."
+        open={showForm || !!editing}
+        onClose={closeForm}
+        title={editing ? "Edit expense" : "New Expense"}
+        description={editing
+          ? "Changing the split, amount or participants resets member acceptance."
+          : "Split a bill and track who owes what."}
         size="lg"
       >
         <ExpenseForm
+          key={editing?.id ?? "new"}
+          initialExpense={editing}
+          defaultMembers={editing ? trips.find((t) => t.expenseIds.includes(editing.id))?.members : undefined}
           currentUserPublicKey={publicKey}
           currentUserName={user?.displayName}
-          onSuccess={() => setShowForm(false)}
-          onCancel={() => setShowForm(false)}
+          onSuccess={closeForm}
+          onCancel={closeForm}
         />
       </Modal>
     </AuthGuard>

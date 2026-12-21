@@ -1002,6 +1002,30 @@ EXECUTE FUNCTION update_updated_at_column();
 -- stored shares plus the payer's allocation reconcile to total_amount.
 DROP FUNCTION IF EXISTS public.assert_valid_expense_payload(TEXT, TEXT, TEXT, TEXT, JSONB, JSONB, TEXT, TEXT[]);
 
+-- Allocate integer stroops across everyone (including the payer). Break
+-- remainder ties by input order, matching lib/split/calculator.ts.
+CREATE OR REPLACE FUNCTION public.expense_allocations(
+    p_stroops bigint, p_members jsonb, p_mode text
+)
+RETURNS TABLE (member jsonb, position_index bigint, stroops bigint)
+LANGUAGE sql IMMUTABLE
+SET search_path = ''
+AS $$
+    WITH weights AS (
+        SELECT m, ord, CASE WHEN p_mode = 'custom' THEN (m->>'weight')::bigint ELSE 1 END AS w
+        FROM jsonb_array_elements(p_members) WITH ORDINALITY AS members(m, ord)
+    ), totals AS (
+        SELECT *, (sum(w) OVER ())::bigint AS total_weight FROM weights
+    ), allocations AS (
+        SELECT m, ord, p_stroops * w / total_weight AS base,
+               p_stroops * w % total_weight AS remainder
+        FROM totals
+    )
+    SELECT m, ord, base + CASE WHEN row_number() OVER (ORDER BY remainder DESC, ord)
+        <= p_stroops - sum(base) OVER () THEN 1 ELSE 0 END
+    FROM allocations;
+$$;
+
 CREATE OR REPLACE FUNCTION public.assert_valid_expense_payload(
     p_total_amount TEXT,
     p_currency TEXT,
@@ -1157,51 +1181,11 @@ BEGIN
     END IF;
 
     IF EXISTS (
-        WITH member_weights AS (
-            SELECT
-                m,
-                ordinality,
-                CASE
-                    WHEN p_split_mode = 'custom' THEN (m->>'weight')::BIGINT
-                    ELSE 1::BIGINT
-                END AS weight
-            FROM pg_catalog.jsonb_array_elements(p_members) WITH ORDINALITY AS members(m, ordinality)
-        ),
-        allocations AS (
-            SELECT
-                m,
-                ordinality,
-                weight,
-                pg_catalog.sum(weight) OVER () AS total_weight
-            FROM member_weights
-        ),
-        bases AS (
-            SELECT
-                m,
-                ordinality,
-                (v_total_stroops * weight) / total_weight AS base_stroops,
-                (v_total_stroops * weight) % total_weight AS remainder
-            FROM allocations
-        ),
-        ranked AS (
-            SELECT
-                m,
-                base_stroops,
-                pg_catalog.row_number() OVER (ORDER BY remainder DESC, ordinality) AS remainder_rank,
-                v_total_stroops - pg_catalog.sum(base_stroops) OVER () AS leftover
-            FROM bases
-        )
         SELECT 1
-        FROM ranked AS expected
-        JOIN LATERAL (
-            SELECT s
-            FROM pg_catalog.jsonb_array_elements(p_shares) AS s
-            WHERE s->>'memberId' = expected.m->>'id'
-        ) AS actual ON true
-        WHERE expected.m->>'id' <> p_paid_by_member_id
-          AND ((actual.s->>'amount')::NUMERIC * 10000000)::BIGINT
-              <> expected.base_stroops
-                 + CASE WHEN expected.remainder_rank <= expected.leftover THEN 1 ELSE 0 END
+        FROM public.expense_allocations(v_total_stroops, p_members, p_split_mode) expected
+        JOIN pg_catalog.jsonb_array_elements(p_shares) AS s
+          ON s->>'memberId' = expected.member->>'id'
+        WHERE ((s->>'amount')::NUMERIC * 10000000)::BIGINT <> expected.stroops
     ) THEN
         RAISE EXCEPTION 'Share amounts do not reconcile to total_amount';
     END IF;
@@ -1357,6 +1341,8 @@ DECLARE
     v_has_paid_share BOOLEAN := false;
     v_via_rpc BOOLEAN := false;
     v_via_trip_sync BOOLEAN := false;
+    v_edit BOOLEAN := coalesce(current_setting('settlex.edit_expense', true), '') = OLD.id::text;
+    v_terms_changed BOOLEAN;
 BEGIN
     IF OLD.settled AND NEW.shares IS DISTINCT FROM OLD.shares THEN
         RAISE EXCEPTION 'Cannot modify shares on a settled expense';
@@ -1476,6 +1462,17 @@ BEGIN
 
     -- 2. Creator validations (SX-026: No early return)
     IF v_is_creator THEN
+        v_terms_changed := NEW.total_amount::numeric IS DISTINCT FROM OLD.total_amount::numeric
+            OR NEW.currency IS DISTINCT FROM OLD.currency
+            OR NEW.split_mode IS DISTINCT FROM OLD.split_mode
+            OR NEW.paid_by_member_id IS DISTINCT FROM OLD.paid_by_member_id
+            OR NEW.members IS DISTINCT FROM OLD.members;
+
+        IF NOT v_edit AND (v_terms_changed OR NEW.title IS DISTINCT FROM OLD.title
+                           OR NEW.description IS DISTINCT FROM OLD.description) THEN
+            RAISE EXCEPTION 'Use update_expense to edit an unpaid expense';
+        END IF;
+
         -- Creator cannot drop themselves from member_wallets
         IF NOT (OLD.created_by_wallet = ANY(NEW.member_wallets)) THEN
             RAISE EXCEPTION 'Creator cannot be removed from member_wallets';
@@ -1511,7 +1508,7 @@ BEGIN
         END IF;
 
         -- Creator cannot directly modify shares unless through mark_share_paid RPC (SX-026 & SX-034)
-        IF NEW.shares IS DISTINCT FROM OLD.shares AND NOT v_via_rpc THEN
+        IF NEW.shares IS DISTINCT FROM OLD.shares AND NOT v_via_rpc AND NOT v_edit THEN
             RAISE EXCEPTION 'Expense creator cannot directly modify shares; use mark_share_paid';
         END IF;
 
@@ -1546,8 +1543,12 @@ BEGIN
             NEW.shares,
             NEW.created_by_wallet,
             NEW.member_wallets,
-            true
+            NOT v_edit
         );
+        IF v_edit AND v_terms_changed THEN
+            NEW.accepted_wallets := ARRAY[OLD.created_by_wallet];
+            NEW.declined_wallets := ARRAY[]::text[];
+        END IF;
     ELSE
         -- 3. Non-creator member validations: protect sensitive columns from tampering (SX-030)
         IF NEW.title <> OLD.title THEN
@@ -4025,6 +4026,96 @@ DROP POLICY IF EXISTS "Senders can delete their pending settlements" ON public.p
 CREATE POLICY "Senders can delete their pending settlements" ON public.pending_settlements
     FOR DELETE
     USING (from_wallet = public.settlex_wallet());
+
+-- A stale edit returns no rows so the caller can reload the winning version.
+CREATE OR REPLACE FUNCTION public.update_expense(
+    p_expense_id uuid, p_version bigint, p_title text, p_description text,
+    p_total_amount text, p_split_mode text, p_paid_by_member_id text, p_members jsonb
+)
+RETURNS SETOF public.expenses
+LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+    v_caller text := public.settlex_wallet();
+    v_old public.expenses%ROWTYPE;
+    v_trip public.trips%ROWTYPE;
+    v_wallets text[];
+    v_shares jsonb;
+BEGIN
+    IF v_caller IS NULL OR NOT EXISTS (
+        SELECT 1 FROM public.expenses WHERE id = p_expense_id AND created_by_wallet = v_caller
+    ) THEN
+        RAISE EXCEPTION 'Only the expense creator can edit this expense';
+    END IF;
+    IF p_split_mode IS NULL OR p_split_mode NOT IN ('equal','custom') OR p_paid_by_member_id IS NULL THEN
+        RAISE EXCEPTION 'A valid split mode and payer are required';
+    END IF;
+    IF jsonb_typeof(p_members) IS DISTINCT FROM 'array' OR jsonb_array_length(p_members) NOT BETWEEN 2 AND 50 THEN
+        RAISE EXCEPTION 'An expense requires 2 to 50 members';
+    END IF;
+    SELECT array_agg(m->>'walletAddress') INTO v_wallets FROM jsonb_array_elements(p_members) m;
+
+    -- Match settlement lock order. A net transfer cannot be attributed to
+    -- just one expense, so protect all expenses in the affected trip.
+    FOR v_trip IN
+        SELECT t.* FROM public.trips t WHERE p_expense_id::text = ANY(t.expense_ids)
+            OR EXISTS (SELECT 1 FROM public.trip_expenses te
+                       WHERE te.trip_id = t.id AND te.expense_id = p_expense_id)
+        ORDER BY t.id FOR UPDATE
+    LOOP
+        IF v_trip.settled OR EXISTS (SELECT 1 FROM public.trip_settlements WHERE trip_id = v_trip.id)
+           OR EXISTS (SELECT 1 FROM public.pending_settlements WHERE trip_id = v_trip.id) THEN
+            RAISE EXCEPTION 'Cannot edit an expense after trip settlement has started';
+        END IF;
+        IF NOT (v_wallets <@ v_trip.member_wallets) THEN
+            RAISE EXCEPTION 'All expense members must belong to the trip';
+        END IF;
+    END LOOP;
+
+    SELECT * INTO v_old FROM public.expenses
+    WHERE id = p_expense_id AND created_by_wallet = v_caller FOR UPDATE;
+    IF NOT FOUND OR v_old.version IS DISTINCT FROM p_version THEN RETURN; END IF;
+    IF v_old.settled OR EXISTS (
+        SELECT 1 FROM jsonb_array_elements(v_old.shares) s
+        WHERE (s->>'paid')::boolean OR nullif(s->>'txHash', '') IS NOT NULL
+    ) OR EXISTS (SELECT 1 FROM public.payments WHERE expense_id = p_expense_id)
+      OR EXISTS (SELECT 1 FROM public.pending_payments WHERE expense_id = p_expense_id) THEN
+        RAISE EXCEPTION 'Cannot edit an expense with a recorded or pending payment';
+    END IF;
+
+    IF nullif(btrim(p_title), '') IS NULL THEN RAISE EXCEPTION 'Title is required'; END IF;
+    IF p_total_amount IS NULL OR p_total_amount !~ '^(0|[1-9][0-9]{0,8})(\.[0-9]{1,7})?$'
+       OR p_total_amount::numeric NOT BETWEEN 0.0000001 AND 100000000 THEN
+        RAISE EXCEPTION 'Invalid XLM amount';
+    END IF;
+    IF p_split_mode = 'custom' AND EXISTS (
+        SELECT 1 FROM jsonb_array_elements(p_members) m
+        WHERE coalesce(m->>'weight', '') !~ '^[1-9][0-9]{0,2}$|^1000$'
+    ) THEN RAISE EXCEPTION 'Custom split weights must be integers from 1 to 1000'; END IF;
+
+    SELECT jsonb_agg(jsonb_build_object(
+        'memberId', member->>'id', 'name', member->>'name',
+        'walletAddress', member->>'walletAddress', 'paid', false,
+        'amount', (stroops::numeric / 10000000)::numeric(16,7)::text
+    ) ORDER BY position_index) INTO v_shares
+    FROM public.expense_allocations((p_total_amount::numeric * 10000000)::bigint, p_members, p_split_mode)
+    WHERE member->>'id' <> p_paid_by_member_id;
+
+    -- The trigger validates the complete payload and resets consent on changed terms.
+    PERFORM set_config('settlex.edit_expense', p_expense_id::text, true);
+    RETURN QUERY UPDATE public.expenses
+        SET title = btrim(p_title), description = nullif(btrim(p_description), ''),
+            total_amount = p_total_amount, split_mode = p_split_mode, members = p_members,
+            member_wallets = v_wallets, paid_by_member_id = p_paid_by_member_id,
+            shares = v_shares, version = version + 1
+        WHERE id = p_expense_id RETURNING *;
+    PERFORM set_config('settlex.edit_expense', '', true);
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.update_expense(uuid,bigint,text,text,text,text,text,jsonb) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.update_expense(uuid,bigint,text,text,text,text,text,jsonb) TO authenticated;
 
 CREATE OR REPLACE FUNCTION public.pending_settlements_touch_updated_at()
 RETURNS TRIGGER

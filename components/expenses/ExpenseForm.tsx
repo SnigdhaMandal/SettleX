@@ -34,6 +34,7 @@ interface ExpenseFormProps {
   currentUserName?: string | null;
   defaultMembers?: Member[]; // used when creating an expense inside a trip
   tripId?: string;
+  initialExpense?: Expense;
 }
 
 export function ExpenseForm({
@@ -43,15 +44,17 @@ export function ExpenseForm({
   currentUserName,
   defaultMembers,
   tripId,
+  initialExpense,
 }: ExpenseFormProps) {
-  const { addExpense } = useExpense();
+  const { addExpense, updateExpense } = useExpense();
   const { success: toastSuccess, error: toastError } = useToast();
 
-  const [title, setTitle] = useState("");
-  const [description, setDescription] = useState("");
-  const [totalAmount, setTotalAmount] = useState("");
-  const [splitMode, setSplitMode] = useState<SplitMode>("equal");
+  const [title, setTitle] = useState(initialExpense?.title ?? "");
+  const [description, setDescription] = useState(initialExpense?.description ?? "");
+  const [totalAmount, setTotalAmount] = useState(initialExpense?.totalAmount ?? "");
+  const [splitMode, setSplitMode] = useState<SplitMode>(initialExpense?.splitMode ?? "equal");
   const [members, setMembers] = useState<Member[]>(() => {
+    if (initialExpense) return initialExpense.members;
     if (defaultMembers && defaultMembers.length >= 2) return defaultMembers;
     return [
       {
@@ -63,7 +66,7 @@ export function ExpenseForm({
       blankMember(),
     ];
   });
-  const [paidByMemberId, setPaidBy] = useState(members[0].id);
+  const [paidByMemberId, setPaidBy] = useState(initialExpense?.paidByMemberId ?? members[0].id);
   const [submitting, setSubmitting] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
 
@@ -179,6 +182,14 @@ export function ExpenseForm({
       errs.members = "Maximum 50 members allowed.";
     }
 
+    if (initialExpense && !members.some((m) => m.walletAddress?.trim() === initialExpense.createdByWallet)) {
+      errs.members = "Keep the expense creator in the split.";
+    } else if (initialExpense && defaultMembers && members.some((member) =>
+      !defaultMembers.some((m) => m.walletAddress === member.walletAddress?.trim())
+    )) {
+      errs.members = "Use wallets belonging to members of this trip.";
+    }
+
     const weightsAreValid = members.every((m) => isValidSplitWeight(m.weight));
 
     if (
@@ -219,6 +230,28 @@ export function ExpenseForm({
           walletAddress: m.walletAddress?.trim(),
         }));
 
+        if (initialExpense) {
+          // Preserve trip IDs when members are removed and added back.
+          const linkedMembers = cleanMembers.map((member) => {
+            const linked = defaultMembers?.find((m) => m.walletAddress === member.walletAddress);
+            return linked ? { ...member, id: linked.id } : member;
+          });
+          const payerIndex = cleanMembers.findIndex((m) => m.id === paidByMemberId);
+          if (payerIndex < 0) throw new Error("Choose who paid for this expense.");
+          await updateExpense(initialExpense.id, {
+            version: initialExpense.version,
+            title: title.trim(),
+            description: description.trim() || undefined,
+            totalAmount: stroopsToXlm(xlmToStroops(totalAmount)),
+            splitMode,
+            members: linkedMembers,
+            paidByMemberId: linkedMembers[payerIndex].id,
+          });
+          toastSuccess("Expense updated", title.trim());
+          onSuccess?.(initialExpense.id);
+          return;
+        }
+
         const calculatedShares = calculateSplit(
           totalAmount,
           cleanMembers,
@@ -244,7 +277,7 @@ export function ExpenseForm({
         toastSuccess("Expense created!", `"${expense.title}" split among ${cleanMembers.length} members.`);
         onSuccess?.(expense.id);
       } catch (err: any) {
-        const msg = err?.message || "Failed to create expense.";
+        const msg = err?.message || "Failed to save expense.";
         if (msg.includes("policy") || msg.includes("permission") || msg.includes("uuid") || msg.includes("syntax")) {
           toastError("Save failed", "Database error. Please check your setup or try again.");
         } else if (msg.includes("fetch") || msg.includes("network") || msg.includes("Network")) {
@@ -257,7 +290,7 @@ export function ExpenseForm({
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [title, description, totalAmount, splitMode, members, paidByMemberId, tripId]
+    [title, description, totalAmount, splitMode, members, paidByMemberId, tripId, initialExpense, defaultMembers, updateExpense, addExpense, onSuccess]
   );
 
   return (
@@ -584,7 +617,7 @@ export function ExpenseForm({
           className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#0F0F14] text-[#B9FF66] text-sm font-bold hover:bg-[#1A1A22] disabled:opacity-60 disabled:cursor-not-allowed transition-all"
         >
           <Zap size={14} className="fill-[#B9FF66]" />
-          {submitting ? "Saving…" : "Create Expense"}
+          {submitting ? "Saving…" : initialExpense ? "Save changes" : "Create Expense"}
         </button>
       </div>
     </form>
