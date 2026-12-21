@@ -49,7 +49,7 @@ describe("authenticated Supabase REST proxy", () => {
     global.fetch = upstream as unknown as typeof fetch;
 
     const request = requestWithCookie(token);
-    const response = await POST(request, { params: { path: ["rest", "v1", "expenses"] } });
+    const response = await POST(request, { params: Promise.resolve({ path: ["rest", "v1", "expenses"] }) });
 
     expect(response.status).toBe(201);
     expect(await response.json()).toEqual([{ id: "expense-1" }]);
@@ -66,7 +66,7 @@ describe("authenticated Supabase REST proxy", () => {
 
     const { token } = issueAccessToken({ walletAddress, secret, ttlSeconds: 3600 });
     const response = await POST(requestWithCookie(token, "https://attacker.example"), {
-      params: { path: ["rest", "v1", "expenses"] },
+      params: Promise.resolve({ path: ["rest", "v1", "expenses"] }),
     });
 
     expect(response.status).toBe(403);
@@ -82,7 +82,7 @@ describe("authenticated Supabase REST proxy", () => {
       body: "{}",
     });
 
-    const response = await POST(request, { params: { path: ["rest", "v1", "expenses"] } });
+    const response = await POST(request, { params: Promise.resolve({ path: ["rest", "v1", "expenses"] }) });
     expect(response.status).toBe(401);
     expect(upstream).not.toHaveBeenCalled();
   });

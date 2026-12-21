@@ -37,6 +37,13 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Audit production dependencies
+        run: |
+          npm audit --omit=dev --audit-level=high --json > "$RUNNER_TEMP/audit.json" || {
+            test "$?" -eq 1
+            node scripts/check-audit.js "$RUNNER_TEMP/audit.json"
+          }
+
       - name: Set up local Supabase
         uses: supabase/setup-cli@v1
         with:
