@@ -35,6 +35,7 @@ describe("POST /api/payment/mark-paid (Issue #350)", () => {
 
   function mockFetchFlow(options: {
     sharePaid?: boolean;
+    createdByWallet?: string;
     horizonStatus?: number;
     horizonSuccessful?: boolean;
     horizonMemo?: string;
@@ -44,6 +45,7 @@ describe("POST /api/payment/mark-paid (Issue #350)", () => {
   } = {}) {
     const {
       sharePaid = false,
+      createdByWallet = CREDITOR_WALLET,
       horizonStatus = 200,
       horizonSuccessful = true,
       horizonMemo = shareMemo(EXPENSE_ID, "m-bob"),
@@ -65,7 +67,7 @@ describe("POST /api/payment/mark-paid (Issue #350)", () => {
           currency: "XLM",
           split_mode: "equal",
           paid_by_member_id: "m-alice",
-          created_by_wallet: CREDITOR_WALLET,
+          created_by_wallet: createdByWallet,
           members: [
             { id: "m-alice", name: "Alice", walletAddress: CREDITOR_WALLET },
             { id: "m-bob", name: "Bob", walletAddress: DEBTOR_WALLET },
@@ -106,7 +108,7 @@ describe("POST /api/payment/mark-paid (Issue #350)", () => {
             {
               id: EXPENSE_ID,
               paid_by_member_id: "m-alice",
-              created_by_wallet: CREDITOR_WALLET,
+              created_by_wallet: createdByWallet,
               members: [
                 { id: "m-alice", name: "Alice", walletAddress: CREDITOR_WALLET },
                 { id: "m-bob", name: "Bob", walletAddress: DEBTOR_WALLET },
@@ -207,7 +209,7 @@ describe("POST /api/payment/mark-paid (Issue #350)", () => {
     expect(res.status).toBe(403);
   });
 
-  it("rejects callers who are neither the expense creator nor the share owner", async () => {
+  it("rejects callers who are neither the expense creditor nor the share owner", async () => {
     mockFetchFlow();
     const req = new Request("http://localhost/api/payment/mark-paid", {
       method: "POST",
@@ -220,6 +222,43 @@ describe("POST /api/payment/mark-paid (Issue #350)", () => {
 
     const res = await POST(req);
     expect(res.status).toBe(403);
+  });
+
+  it("rejects an expense creator who is not the creditor (Issue #352)", async () => {
+    mockFetchFlow({ createdByWallet: OTHER_WALLET });
+    const req = new Request("http://localhost/api/payment/mark-paid", {
+      method: "POST",
+      headers: {
+        cookie: authCookie(OTHER_WALLET),
+        "content-type": "application/json",
+      },
+      body: JSON.stringify(validBody()),
+    });
+
+    const res = await POST(req);
+    expect(res.status).toBe(403);
+  });
+
+  it("allows the creditor to confirm a share even when another user created the expense (Issue #352)", async () => {
+    const fetchMock = mockFetchFlow({ createdByWallet: OTHER_WALLET });
+    const req = new Request("http://localhost/api/payment/mark-paid", {
+      method: "POST",
+      headers: {
+        cookie: authCookie(CREDITOR_WALLET),
+        "content-type": "application/json",
+      },
+      body: JSON.stringify(validBody()),
+    });
+
+    const res = await POST(req);
+    expect(res.status).toBe(200);
+    const rpcCall = fetchMock.mock.calls.find(([u]) =>
+      String(u).includes("/rest/v1/rpc/mark_share_paid_verified"),
+    );
+    expect(rpcCall).toBeDefined();
+    expect(JSON.parse(String(rpcCall![1]?.body))).toMatchObject({
+      p_caller_wallet: CREDITOR_WALLET,
+    });
   });
 
   it("rejects a random transaction hash not found on Stellar Horizon without marking paid", async () => {
