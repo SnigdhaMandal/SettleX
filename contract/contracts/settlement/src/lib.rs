@@ -23,6 +23,7 @@ pub enum ContractError {
     Unauthorized = 12,
     InvalidPage = 13,
     IndexOverflow = 14,
+    TxHashAlreadyUsed = 15,
 }
 
 #[contracttype]
@@ -128,6 +129,8 @@ pub enum DataKey {
     /// `clear_paid`. Kept separately from the payment vectors so clearing a
     /// flag stays O(1) and never rewrites stored history.
     ClearedPayment(String, Address),
+    /// Contract-wide receipt reservation. Clearing a paid flag never releases it.
+    UsedTxHash(BytesN<32>),
 }
 
 const LEDGERS_PER_DAY: u32 = 17_280;
@@ -457,6 +460,10 @@ impl SettleXContract {
         if env.storage().persistent().has(&paid_key) {
             panic_with_error!(&env, ContractError::AlreadyPaid);
         }
+        let hash_key = DataKey::UsedTxHash(tx_hash.clone());
+        if env.storage().persistent().has(&hash_key) {
+            panic_with_error!(&env, ContractError::TxHashAlreadyUsed);
+        }
 
         // When an attestor is configured it must co-sign, which is what lets a
         // record mean "the Stellar transaction behind this hash was checked".
@@ -511,7 +518,8 @@ impl SettleXContract {
         let index_key = DataKey::PaymentAt(trip_id.clone(), payment_index);
         env.storage().persistent().set(&index_key, &record);
         env.storage().persistent().set(&count_key, &next_count);
-        for key in [&index_key, &count_key] {
+        env.storage().persistent().set(&hash_key, &true);
+        for key in [&index_key, &count_key, &hash_key] {
             env.storage()
                 .persistent()
                 .extend_ttl(key, STORAGE_BUMP_THRESHOLD, STORAGE_BUMP_AMOUNT);
@@ -648,6 +656,16 @@ impl SettleXContract {
             {
                 env.storage().persistent().extend_ttl(
                     &index_key,
+                    STORAGE_BUMP_THRESHOLD,
+                    STORAGE_BUMP_AMOUNT,
+                );
+                // Backfill pre-upgrade indexed receipts during bounded renewal.
+                let hash_key = DataKey::UsedTxHash(payment.tx_hash.clone());
+                if !env.storage().persistent().has(&hash_key) {
+                    env.storage().persistent().set(&hash_key, &true);
+                }
+                env.storage().persistent().extend_ttl(
+                    &hash_key,
                     STORAGE_BUMP_THRESHOLD,
                     STORAGE_BUMP_AMOUNT,
                 );
@@ -1435,9 +1453,10 @@ mod test {
         let trip_id = String::from_str(&env, "trip-many-members");
         let expense_id = String::from_str(&env, "exp-many-members");
         let payer = Address::generate(&env);
-        let tx_hash = dummy_hash(&env, 17);
-
-        for _ in 0..500 {
+        for index in 0_u32..500 {
+            let mut bytes = [0_u8; 32];
+            bytes[..4].copy_from_slice(&index.to_be_bytes());
+            let tx_hash = BytesN::from_array(&env, &bytes);
             let member = Address::generate(&env);
             client.record_payment(&trip_id, &expense_id, &payer, &member, &1_i128, &tx_hash);
         }
@@ -1663,6 +1682,52 @@ mod test {
         setup!(env, client);
         let trip_id = String::from_str(&env, "trip-page-too-large");
         client.get_payments(&trip_id, &0_u32, &(MAX_PAGE_SIZE + 1));
+    }
+
+    #[test]
+    #[should_panic(expected = "Error(Contract, #15)")]
+    fn test_rejects_receipt_reuse_across_trips_and_members() {
+        setup!(env, client);
+        let payer = Address::generate(&env);
+        let hash = dummy_hash(&env, 41);
+        client.record_payment(
+            &String::from_str(&env, "trip-a"),
+            &String::from_str(&env, "expense-a"),
+            &payer,
+            &Address::generate(&env),
+            &1_i128,
+            &hash,
+        );
+        client.record_payment(
+            &String::from_str(&env, "trip-b"),
+            &String::from_str(&env, "expense-b"),
+            &payer,
+            &Address::generate(&env),
+            &1_i128,
+            &hash,
+        );
+    }
+
+    #[test]
+    fn test_extend_trip_backfills_used_hash_after_clear() {
+        setup!(env, client, contract_id);
+        let trip = String::from_str(&env, "trip");
+        let expense = String::from_str(&env, "expense");
+        let member = Address::generate(&env);
+        let payer = Address::generate(&env);
+        let hash = dummy_hash(&env, 42);
+        client.record_payment(&trip, &expense, &payer, &member, &1_i128, &hash);
+        client.clear_paid(&expense, &member);
+        let key = DataKey::UsedTxHash(hash);
+        env.as_contract(&contract_id, || {
+            assert!(env.storage().persistent().has(&key));
+            // Simulate a payment indexed before the hash reservation existed.
+            env.storage().persistent().remove(&key);
+        });
+        client.extend_trip(&trip, &0_u32, &0_u32, &1_u32);
+        env.as_contract(&contract_id, || {
+            assert!(env.storage().persistent().has(&key));
+        });
     }
 
     #[test]

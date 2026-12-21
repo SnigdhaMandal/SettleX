@@ -89,6 +89,8 @@ export function decodeContractError(raw: string): string {
         return "Payment history page size is invalid.";
       case ContractErrorCode.IndexOverflow:
         return "Payment history index is full.";
+      case ContractErrorCode.TxHashAlreadyUsed:
+        return "This transaction hash has already been recorded.";
       default:
         return `Contract error #${code}.`;
     }

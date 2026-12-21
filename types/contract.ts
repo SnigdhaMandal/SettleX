@@ -57,6 +57,7 @@ export enum ContractErrorCode {
   Unauthorized = 12,
   InvalidPage = 13,
   IndexOverflow = 14,
+  TxHashAlreadyUsed = 15,
 }
 
 export interface ContractPaymentEvent {

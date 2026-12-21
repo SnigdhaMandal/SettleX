@@ -149,6 +149,13 @@ SettleX uses:
   it, a bogus or mistaken record permanently blocks the legitimate one for that
   `(expense_id, member)` pair. It clears the flag only; the original entry stays
   in the trip's payment history so the audit trail is not rewritten.
+- Each transaction hash is reserved across the entire settlement contract,
+  including after `clear_paid`. Its persistent marker follows the payment's
+  30-day renewal threshold and 365-day target. After an upgrade, run
+  `extend_trip` through every page of every existing trip before resuming
+  payment submissions. This backfills indexed receipts only. Older vector-only
+  records need a separate migration. Until backfilled, historical hashes can
+  be reused. Without an attestor, a member can reserve an unverified hash.
 - `get_payments` and `is_paid` are pure reads. Their Soroban RPC simulations do
   not commit storage writes, so they do not extend TTLs. A keeper or participant
   must submit the permissionless `extend_trip(trip_id, payment_offset,
