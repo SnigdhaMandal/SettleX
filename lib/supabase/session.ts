@@ -153,13 +153,14 @@ let sessionEpoch = 0;
 const inFlight = new Map<string, Promise<WalletSession>>();
 let sessionLookup: Promise<WalletSession | null> | null = null;
 
-const listeners = new Set<() => void>();
+type SessionListener = (unauthorizedWallet?: string) => void;
+const listeners = new Set<SessionListener>();
 
-function notifySessionChange(): void {
-  listeners.forEach((listener) => listener());
+function notifySessionChange(unauthorizedWallet?: string): void {
+  listeners.forEach((listener) => listener(unauthorizedWallet));
 }
 
-export function onSessionChange(listener: () => void): () => void {
+export function onSessionChange(listener: SessionListener): () => void {
   listeners.add(listener);
   return () => listeners.delete(listener);
 }
@@ -195,9 +196,7 @@ async function revokeOnServer(everywhere: boolean): Promise<boolean> {
   }
 }
 
-export async function clearWalletSession(
-  options: { everywhere?: boolean } = {},
-): Promise<{ serverRevoked: boolean }> {
+function clearLocalSession(unauthorizedWallet?: string): void {
   sessionEpoch += 1;
   memoizedSession = null;
   sessionLookup = null;
@@ -207,7 +206,13 @@ export async function clearWalletSession(
     memoizedClient = null;
   }
   clearLegacyToken();
-  notifySessionChange();
+  notifySessionChange(unauthorizedWallet);
+}
+
+export async function clearWalletSession(
+  options: { everywhere?: boolean } = {},
+): Promise<{ serverRevoked: boolean }> {
+  clearLocalSession();
   const serverRevoked = await revokeOnServer(options.everywhere === true);
   return { serverRevoked };
 }
@@ -357,7 +362,8 @@ async function supabaseProxyFetch(input: RequestInfo | URL, init?: RequestInit):
   headers.delete("authorization");
   headers.delete("apikey");
 
-  return fetch(proxyUrl, {
+  const session = memoizedSession;
+  const response = await fetch(proxyUrl, {
     method: request.method,
     headers,
     body: request.method === "GET" || request.method === "HEAD" ? undefined : request.body,
@@ -365,6 +371,11 @@ async function supabaseProxyFetch(input: RequestInfo | URL, init?: RequestInit):
     credentials: "same-origin",
     cache: "no-store",
   });
+  // Ignore late responses from a previous session, including after re-signing.
+  if (response.status === 401 && session && session === memoizedSession) {
+    clearLocalSession(session.walletAddress);
+  }
+  return response;
 }
 
 function buildClient(): SupabaseClient<Database> {

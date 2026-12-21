@@ -124,6 +124,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const isAuthenticated =
     !!user && isConnected && !!verifiedWallet && verifiedWallet === publicKey;
 
+  // Subscribe before the first profile request, which can itself return 401.
+  useEffect(() => onSessionChange((unauthorizedWallet) => {
+    if (!unauthorizedWallet || unauthorizedWallet !== publicKey) return;
+    clearUserCache(unauthorizedWallet);
+    setUser(null);
+    setVerifiedWallet(null);
+    setIsLoading(false);
+    setSessionError("Your session is no longer valid. Please sign in again.");
+  }), [publicKey]);
+
   // Load user profile when wallet connects
   useEffect(() => {
     if (!isHydrated) return;

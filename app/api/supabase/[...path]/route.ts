@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { WALLET_CLAIM } from "@/lib/auth/constants";
 import { verifyJwt } from "@/lib/auth/jwt";
+import { isTokenRevoked } from "@/lib/auth/revocation";
 import { getSessionCookie } from "@/lib/auth/sessionCookie";
 import { AuthConfigError, getJwtSecret } from "@/lib/auth/serverConfig";
 import { requestLogger } from "@/lib/observability/requestLog";
@@ -118,6 +119,14 @@ async function proxy(request: Request, context: RouteContext) {
   headers.set("Authorization", `Bearer ${token}`);
 
   try {
+    // RLS can return empty rows for revoked tokens, so explicitly signal reauthentication.
+    if (await isTokenRevoked(claims)) {
+      logger.finish("supabase.proxy_completed", 401, { method, reason: "revoked_session" });
+      return NextResponse.json(
+        { error: "Wallet sign-in is required." },
+        { status: 401, headers: logger.headers(NO_STORE) },
+      );
+    }
     const upstream = await fetch(upstreamUrl, {
       method,
       headers,
