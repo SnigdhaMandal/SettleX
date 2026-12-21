@@ -1,3 +1,4 @@
+import { xlmToStroops } from "@/lib/split/calculator";
 import { HORIZON_URL } from "@/lib/utils/constants";
 
 export interface HorizonVerificationOptions {
@@ -77,126 +78,69 @@ export async function verifyTransactionOnHorizon(
     }
 
     const txData = await res.json();
-    const successful = txData.successful !== false;
-
-    let operations: Array<{ type: string; from?: string; to?: string; amount?: string; assetType?: string }> = [];
-    try {
-      const opsRes = await fetch(`${HORIZON_URL}/transactions/${normalizedHash}/operations`, {
-        cache: "no-store",
-        headers: { Accept: "application/json" },
-      });
-      if (opsRes.ok) {
-        const opsData = await opsRes.json();
-        const records = opsData._embedded?.records || [];
-        operations = records.map((op: any) => ({
-          type: op.type,
-          from: op.from || op.source_account || op.funder,
-          to: op.to || op.into || op.account,
-          amount: op.amount || op.starting_balance,
-          assetType: op.asset_type,
-        }));
-      }
-    } catch {
-      // non-fatal; tx-level fields still get checked below
-    }
-
-    if (!successful) {
-      return {
-        valid: false,
-        exists: true,
-        successful: false,
-        flagged: true,
-        ledger: txData.ledger_attr ?? txData.ledger,
-        memo: txData.memo,
-        sourceAccount: txData.source_account,
-        createdAt: txData.created_at,
-        error: "Transaction failed on the Stellar ledger.",
-        operations,
-      };
-    }
-
-    if (options?.destinationWallet) {
-      const targetDest = options.destinationWallet.toUpperCase();
-      const hasDest = operations.some(
-        (op) =>
-          op.to &&
-          op.to.toUpperCase() === targetDest
-      );
-      if (operations.length > 0 && !hasDest) {
-        return {
-          valid: false,
-          exists: true,
-          successful: true,
-          flagged: true,
-          ledger: txData.ledger_attr ?? txData.ledger,
-          memo: txData.memo,
-          sourceAccount: txData.source_account,
-          createdAt: txData.created_at,
-          warning: "Payment destination does not match expected member wallet.",
-          error: "Payment destination does not match expected member wallet.",
-          operations,
-        };
-      }
-    }
-
-    if (options?.sourceWallet) {
-      const targetSource = options.sourceWallet.toUpperCase();
-      const txSourceMatches =
-        txData.source_account &&
-        txData.source_account.toUpperCase() === targetSource;
-      const opSourceMatches = operations.some(
-        (op) => op.from && op.from.toUpperCase() === targetSource
-      );
-      if (!txSourceMatches && !opSourceMatches) {
-        return {
-          valid: false,
-          exists: true,
-          successful: true,
-          flagged: true,
-          ledger: txData.ledger_attr ?? txData.ledger,
-          memo: txData.memo,
-          sourceAccount: txData.source_account,
-          createdAt: txData.created_at,
-          warning: "Transaction source does not match expected share owner.",
-          error: "Transaction source does not match expected share owner.",
-          operations,
-        };
-      }
-    }
-
-    if (options?.expectedAmount) {
-      const targetAmount = Number(options.expectedAmount);
-      const hasAmount = operations.some(
-        (op) => op.amount && Number(op.amount) === targetAmount
-      );
-      if (operations.length > 0 && !hasAmount) {
-        return {
-          valid: false,
-          exists: true,
-          successful: true,
-          flagged: true,
-          ledger: txData.ledger_attr ?? txData.ledger,
-          memo: txData.memo,
-          sourceAccount: txData.source_account,
-          createdAt: txData.created_at,
-          warning: "Payment amount does not match expected amount.",
-          error: "Payment amount does not match expected amount.",
-          operations,
-        };
-      }
-    }
-
-    return {
-      valid: true,
+    const transaction = {
       exists: true,
-      successful: true,
-      flagged: false,
+      successful: txData.successful === true,
       ledger: txData.ledger_attr ?? txData.ledger,
       memo: txData.memo,
       sourceAccount: txData.source_account,
       createdAt: txData.created_at,
-      operations,
     };
+    let operations: NonNullable<HorizonVerificationResult["operations"]> = [];
+    const reject = (error: string): HorizonVerificationResult => ({
+      ...transaction, valid: false, flagged: true, error, warning: error, operations,
+    });
+    if (!transaction.successful) return reject("Transaction failed on the Stellar ledger.");
+
+    try {
+      const opsRes = await fetch(`${HORIZON_URL}/transactions/${normalizedHash}/operations?limit=200`, {
+        cache: "no-store",
+        headers: { Accept: "application/json" },
+      });
+      if (!opsRes.ok) return reject("Could not verify transaction operations on Horizon.");
+      const records = (await opsRes.json())._embedded?.records;
+      if (!Array.isArray(records) || !records.length) {
+        return reject("Could not verify transaction operations on Horizon.");
+      }
+      operations = records.map(op => ({
+        type: op.type,
+        from: op.from ?? op.source_account,
+        to: op.to,
+        amount: op.amount,
+        assetType: op.asset_type,
+      }));
+    } catch {
+      return reject("Could not verify transaction operations on Horizon.");
+    }
+
+    // Narrow the same set at each step. The transaction fee payer cannot
+    // establish who sent funds in an individual operation.
+    const payments = operations.filter(op =>
+      op.type === "payment" && op.assetType === "native" &&
+      typeof op.from === "string" && op.from && typeof op.to === "string" && op.to
+    );
+    if (!payments.length) return reject("No native XLM payment operation found.");
+
+    const destination = options?.destinationWallet?.toUpperCase();
+    const recipients = payments.filter(op => destination === undefined || op.to?.toUpperCase() === destination);
+    if (!recipients.length) return reject("Payment destination does not match expected member wallet.");
+
+    const source = options?.sourceWallet?.toUpperCase();
+    const senders = recipients.filter(op => source === undefined || op.from?.toUpperCase() === source);
+    if (!senders.length) return reject("Transaction source does not match expected share owner.");
+
+    const expected = options?.expectedAmount;
+    const matches = senders.some(op => {
+      if (typeof op.amount !== "string") return false;
+      try {
+        const amount = xlmToStroops(op.amount);
+        return amount > BigInt(0) && (expected === undefined || amount === xlmToStroops(expected));
+      } catch {
+        return false;
+      }
+    });
+    if (!matches) return reject("Payment amount does not match expected amount.");
+    return { ...transaction, valid: true, flagged: false, operations };
   } catch (err) {
     return {
       valid: false,

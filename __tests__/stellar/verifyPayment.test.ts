@@ -6,6 +6,10 @@ describe("Horizon Transaction Verification (Issue #188)", () => {
   const INVALID_HASH = "invalid-hash";
   const DEST_WALLET = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
 
+  const payment = {
+    type: "payment", asset_type: "native", from: "GSENDER", to: DEST_WALLET, amount: "25.0000000",
+  };
+  const expected = { sourceWallet: payment.from, destinationWallet: DEST_WALLET, expectedAmount: "25" };
   const originalFetch = global.fetch;
 
   afterEach(() => {
@@ -14,6 +18,47 @@ describe("Horizon Transaction Verification (Issue #188)", () => {
   });
 
   describe("verifyTransactionOnHorizon", () => {
+    function mockTransaction() {
+      global.fetch = jest.fn().mockResolvedValueOnce({
+        ok: true, json: async () => ({ successful: true, source_account: payment.from }),
+      });
+      return jest.mocked(global.fetch);
+    }
+
+    it("fails closed when the operations request throws", async () => {
+      mockTransaction().mockRejectedValueOnce(new Error("offline"));
+      await expect(verifyTransactionOnHorizon(VALID_HASH, expected)).resolves.toMatchObject({
+        valid: false, flagged: true, exists: true, successful: true,
+      });
+    });
+
+    it("fails closed on HTTP errors from operations", async () => {
+      mockTransaction().mockResolvedValueOnce({ ok: false, status: 503 } as Response);
+      expect((await verifyTransactionOnHorizon(VALID_HASH, expected)).valid).toBe(false);
+    });
+
+    it.each([
+      { records: [], valid: false },
+      { records: [{ ...payment, asset_type: "credit_alphanum4" }], valid: false },
+      { records: [{ ...payment, type: "create_account" }], valid: false },
+      { records: [{ ...payment, from: "GOTHER" }, { ...payment, amount: "24" }], valid: false },
+      { records: [{ ...payment, to: "GOTHER" }, { ...payment, amount: "24" }], valid: false },
+      { records: [{ ...payment, amount: "25.00000001" }], valid: false },
+      { records: [{ ...payment, amount: "24" }, payment], valid: true },
+    ])("checks one native operation (case %#)", async ({ records, valid }) => {
+      mockTransaction().mockResolvedValueOnce(Response.json({ _embedded: { records } }));
+      expect((await verifyTransactionOnHorizon(VALID_HASH, expected)).valid).toBe(valid);
+    });
+
+    it("distinguishes adjacent stroops beyond floating point precision", async () => {
+      const records = [{ ...payment, amount: "900000000000.0000001" }];
+      mockTransaction().mockResolvedValueOnce(Response.json({ _embedded: { records } }));
+      const result = await verifyTransactionOnHorizon(VALID_HASH, {
+        ...expected, expectedAmount: "900000000000.0000002",
+      });
+      expect(result.valid).toBe(false);
+    });
+
     it("rejects malformed transaction hashes", async () => {
       const result = await verifyTransactionOnHorizon(INVALID_HASH);
       expect(result.valid).toBe(false);
@@ -72,7 +117,7 @@ describe("Horizon Transaction Verification (Issue #188)", () => {
               _embedded: {
                 records: [
                   {
-                    type: "payment",
+                    ...payment,
                     to: DEST_WALLET,
                     amount: "25.0000000",
                   },
@@ -114,7 +159,7 @@ describe("Horizon Transaction Verification (Issue #188)", () => {
               _embedded: {
                 records: [
                   {
-                    type: "payment",
+                    ...payment,
                     to: "GOTHERWALLET111111111111111111111111111111111111111111111",
                     amount: "25.0000000",
                   },
@@ -151,7 +196,7 @@ describe("Horizon Transaction Verification (Issue #188)", () => {
               _embedded: {
                 records: [
                   {
-                    type: "payment",
+                    ...payment,
                     from: "GOTHERWALLET111111111111111111111111111111111111111111111",
                     to: DEST_WALLET,
                     amount: "25.0000000",
@@ -219,7 +264,7 @@ describe("Horizon Transaction Verification (Issue #188)", () => {
         if (url.includes("/operations")) {
           return Promise.resolve({
             ok: true,
-            json: async () => ({ _embedded: { records: [] } }),
+            json: async () => ({ _embedded: { records: [payment] } }),
           } as Response);
         }
         return Promise.resolve({
@@ -251,7 +296,7 @@ describe("Horizon Transaction Verification (Issue #188)", () => {
         if (url.includes("/operations")) {
           return Promise.resolve({
             ok: true,
-            json: async () => ({ _embedded: { records: [] } }),
+            json: async () => ({ _embedded: { records: [payment] } }),
           } as Response);
         }
         return Promise.resolve({
