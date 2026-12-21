@@ -1355,6 +1355,10 @@ BEGIN
     END IF;
 
     v_is_creator := (v_caller = OLD.created_by_wallet);
+    v_via_delete_cleanup := (
+        COALESCE(pg_catalog.current_setting('settlex.via_expense_delete', true), 'off') = 'on'
+        AND pg_catalog.pg_trigger_depth() >= 2
+    );
     v_via_rpc := (COALESCE(current_setting('settlex.via_rpc', true), 'off') = 'on');
     v_via_trip_sync := (
         COALESCE(pg_catalog.current_setting('settlex.via_trip_sync', true), 'off') = 'on'
@@ -1694,7 +1698,7 @@ DECLARE
     v_is_creator BOOLEAN;
     v_unsettled_count INTEGER;
     v_expected_wallets TEXT[];
-    v_via_rpc BOOLEAN := false;
+    v_via_delete_cleanup BOOLEAN := false;
 BEGIN
     v_caller := public.settlex_wallet();
 
@@ -1719,7 +1723,10 @@ BEGIN
     END IF;
 
     v_is_creator := (v_caller = OLD.created_by_wallet);
-    v_via_rpc := (COALESCE(pg_catalog.current_setting('settlex.via_rpc', true), 'off') = 'on');
+    v_via_delete_cleanup := (
+        COALESCE(pg_catalog.current_setting('settlex.via_expense_delete', true), 'off') = 'on'
+        AND pg_catalog.pg_trigger_depth() >= 2
+    );
 
     -- Acceptance is an append-only self-service transition; removal is allowed only via decline_invitation / leave_trip RPC (Issue #354)
     IF NEW.accepted_wallets IS DISTINCT FROM OLD.accepted_wallets THEN
@@ -1868,45 +1875,67 @@ BEGIN
 
     -- Check expense_ids modifications for ALL callers (SX-027 & SX-029)
     IF NEW.expense_ids IS DISTINCT FROM OLD.expense_ids THEN
-        IF OLD.settled = true THEN
-            RAISE EXCEPTION 'Cannot add expenses to a settled trip';
-        END IF;
+        IF v_via_delete_cleanup THEN
+            -- Trusted cleanup from cleanup_expense_delete(): may ONLY remove expense IDs
+            -- that no longer exist in public.expenses, without altering other columns (Issue #355).
+            IF NOT (NEW.expense_ids <@ OLD.expense_ids)
+               OR EXISTS (
+                   SELECT 1 FROM pg_catalog.unnest(OLD.expense_ids) AS eid
+                   WHERE NOT (eid = ANY(NEW.expense_ids))
+                     AND EXISTS (
+                         SELECT 1 FROM public.expenses e WHERE e.id::TEXT = eid
+                     )
+               )
+               OR NEW.name IS DISTINCT FROM OLD.name
+               OR NEW.description IS DISTINCT FROM OLD.description
+               OR NEW.members IS DISTINCT FROM OLD.members
+               OR NEW.member_wallets IS DISTINCT FROM OLD.member_wallets
+               OR NEW.accepted_wallets IS DISTINCT FROM OLD.accepted_wallets
+               OR NEW.declined_wallets IS DISTINCT FROM OLD.declined_wallets
+               OR NEW.settled IS DISTINCT FROM OLD.settled THEN
+                RAISE EXCEPTION 'Cannot remove existing expenses from trip';
+            END IF;
+        ELSE
+            IF OLD.settled = true THEN
+                RAISE EXCEPTION 'Cannot add expenses to a settled trip';
+            END IF;
 
-        IF NOT (OLD.expense_ids <@ NEW.expense_ids) THEN
-            RAISE EXCEPTION 'Cannot remove existing expenses from trip';
-        END IF;
+            IF NOT (OLD.expense_ids <@ NEW.expense_ids) THEN
+                RAISE EXCEPTION 'Cannot remove existing expenses from trip';
+            END IF;
 
-        -- Must be valid UUID format (SX-029)
-        IF EXISTS (
-            SELECT 1 FROM unnest(NEW.expense_ids) AS eid
-            WHERE eid !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
-        ) THEN
-            RAISE EXCEPTION 'Invalid expense ID in trip: must be a valid UUID';
-        END IF;
+            -- Must be valid UUID format (SX-029)
+            IF EXISTS (
+                SELECT 1 FROM unnest(NEW.expense_ids) AS eid
+                WHERE eid !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+            ) THEN
+                RAISE EXCEPTION 'Invalid expense ID in trip: must be a valid UUID';
+            END IF;
 
-        -- Newly appended expense ids must exist, caller must belong to them, and all expense members must be trip members (SX-029)
-        IF EXISTS (
-            SELECT 1 FROM unnest(NEW.expense_ids) AS eid
+            -- Newly appended expense ids must exist, caller must belong to them, and all expense members must be trip members (SX-029)
+            IF EXISTS (
+                SELECT 1 FROM unnest(NEW.expense_ids) AS eid
+                WHERE NOT (eid = ANY(OLD.expense_ids))
+                  AND NOT EXISTS (
+                      SELECT 1 FROM public.expenses e
+                      WHERE e.id::TEXT = eid
+                        AND (
+                            v_caller = e.created_by_wallet
+                            OR (v_caller = ANY(e.member_wallets) AND v_caller = ANY(e.accepted_wallets))
+                        )
+                        AND e.member_wallets <@ NEW.member_wallets
+                  )
+            ) THEN
+                RAISE EXCEPTION 'Cannot link foreign expense or expense caller does not belong to';
+            END IF;
+
+            -- Keep trip_expenses join table in sync (SX-029)
+            INSERT INTO public.trip_expenses (trip_id, expense_id, added_by_wallet)
+            SELECT NEW.id, eid::UUID, v_caller
+            FROM unnest(NEW.expense_ids) AS eid
             WHERE NOT (eid = ANY(OLD.expense_ids))
-              AND NOT EXISTS (
-                  SELECT 1 FROM public.expenses e
-                  WHERE e.id::TEXT = eid
-                    AND (
-                        v_caller = e.created_by_wallet
-                        OR (v_caller = ANY(e.member_wallets) AND v_caller = ANY(e.accepted_wallets))
-                    )
-                    AND e.member_wallets <@ NEW.member_wallets
-              )
-        ) THEN
-            RAISE EXCEPTION 'Cannot link foreign expense or expense caller does not belong to';
+            ON CONFLICT (trip_id, expense_id) DO NOTHING;
         END IF;
-
-        -- Keep trip_expenses join table in sync (SX-029)
-        INSERT INTO public.trip_expenses (trip_id, expense_id, added_by_wallet)
-        SELECT NEW.id, eid::UUID, v_caller
-        FROM unnest(NEW.expense_ids) AS eid
-        WHERE NOT (eid = ANY(OLD.expense_ids))
-        ON CONFLICT (trip_id, expense_id) DO NOTHING;
     END IF;
 
     -- Settled status transition check for ALL callers (SX-027 & SX-029)
@@ -2112,10 +2141,18 @@ SECURITY DEFINER
 SET search_path = public
 AS $$
 BEGIN
-    UPDATE public.trips
-    SET expense_ids = pg_catalog.array_remove(expense_ids, OLD.id::TEXT),
-        updated_at = pg_catalog.now()
-    WHERE OLD.id::TEXT = ANY(expense_ids);
+    PERFORM pg_catalog.set_config('settlex.via_expense_delete', 'on', true);
+    BEGIN
+        UPDATE public.trips
+        SET expense_ids = pg_catalog.array_remove(expense_ids, OLD.id::TEXT),
+            updated_at = pg_catalog.now()
+        WHERE OLD.id::TEXT = ANY(expense_ids)
+          AND id::TEXT IS DISTINCT FROM NULLIF(pg_catalog.current_setting('settlex.deleting_trip_id', true), '');
+        PERFORM pg_catalog.set_config('settlex.via_expense_delete', 'off', true);
+    EXCEPTION WHEN OTHERS THEN
+        PERFORM pg_catalog.set_config('settlex.via_expense_delete', 'off', true);
+        RAISE;
+    END;
 
     RETURN OLD;
 END;
@@ -2166,10 +2203,18 @@ BEGIN
         RAISE EXCEPTION 'Cannot delete a trip with paid shares or payments';
     END IF;
 
-    -- Clean up all associated expenses belonging to this trip
+    -- Clean up all associated expenses belonging to this trip without
+    -- updating the trip row currently being deleted (Issue #355).
     IF OLD.expense_ids IS NOT NULL AND pg_catalog.cardinality(OLD.expense_ids) > 0 THEN
-        DELETE FROM public.expenses
-        WHERE id::TEXT = ANY(OLD.expense_ids);
+        PERFORM pg_catalog.set_config('settlex.deleting_trip_id', OLD.id::TEXT, true);
+        BEGIN
+            DELETE FROM public.expenses
+            WHERE id::TEXT = ANY(OLD.expense_ids);
+            PERFORM pg_catalog.set_config('settlex.deleting_trip_id', '', true);
+        EXCEPTION WHEN OTHERS THEN
+            PERFORM pg_catalog.set_config('settlex.deleting_trip_id', '', true);
+            RAISE;
+        END;
     END IF;
 
     RETURN OLD;
