@@ -66,7 +66,7 @@ describe("authenticated Supabase REST proxy", () => {
     const upstream = jest.fn().mockResolvedValue(Response.json(true));
     global.fetch = upstream;
     const response = await POST(requestWithCookie(token), {
-      params: { path: ["rest", "v1", "expenses"] },
+      params: Promise.resolve({ path: ["rest", "v1", "expenses"] }),
     });
     expect(response.status).toBe(401);
     expect(upstream).toHaveBeenCalledTimes(1);

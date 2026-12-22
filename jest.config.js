@@ -26,8 +26,7 @@ const config = {
   collectCoverageFrom: [
     "lib/**/*.ts",
     "components/**/*.tsx",
-    "hooks/**/*.ts",
-    "context/**/*.tsx",
+    "features/**/*.{ts,tsx}",
     "app/**/*.tsx",
     "!lib/stellar/soroban.ts",
     "!lib/supabase/**",

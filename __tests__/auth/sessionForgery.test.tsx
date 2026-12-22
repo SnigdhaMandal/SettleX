@@ -9,8 +9,8 @@
  * the real providers with a forged localStorage and assert the app refuses.
  */
 import React from "react";
-import { AuthProvider, useAuth } from "@/context/AuthContext";
-import { WalletProvider, useWalletContext } from "@/context/WalletContext";
+import { AuthProvider, useAuth } from "@/features/auth/AuthContext";
+import { WalletProvider, useWalletContext } from "@/features/wallet/WalletContext";
 import {
   LS_EXPENSES,
   LS_PUBLIC_KEY,
