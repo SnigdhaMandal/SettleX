@@ -13,9 +13,9 @@ import {
 } from "lucide-react";
 import { useWallet } from "@/hooks/useWallet";
 import { Spinner } from "@/components/ui/Spinner";
-import { formatAddress, formatXLM } from "@/lib/utils";
+import { formatAddress, formatXLM } from "@/lib/utils/formatters";
 import { STELLAR_EXPLORER, type StellarNetwork } from "@/lib/utils/constants";
-import { cn } from "@/lib/utils";
+import { cn } from "@/lib/utils/classes";
 
 function NetworkBadge({ network }: { network: StellarNetwork | null }) {
   const isMainnet = network === "PUBLIC";

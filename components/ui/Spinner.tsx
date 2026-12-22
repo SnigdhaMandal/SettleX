@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { cn } from "@/lib/utils";
+import { cn } from "@/lib/utils/classes";
 
 interface SpinnerProps {
   /** px size of the spinner ring */
