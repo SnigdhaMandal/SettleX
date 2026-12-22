@@ -2,14 +2,14 @@
 
 import React from "react";
 import type { Trip } from "@/types/trip";
-import { TripConflictError } from "@/context/TripContext";
+import { TripConflictError } from "@/features/trips/TripContext";
 
 const { render, screen, waitFor, act } = require("@testing-library/react");
 
 const WALLET = "GDQNY3PBOJOKYZSRMK2S7LHHGWZIUISD4QORETLMXEWXBI7KFZZMKTL3";
 
 const mockReconcile = jest.fn(async () => {});
-jest.mock("@/context/WalletContext", () => ({
+jest.mock("@/features/wallet/WalletContext", () => ({
   useWalletContext: () => ({ publicKey: WALLET, reconcile: mockReconcile }),
 }));
 
@@ -22,7 +22,7 @@ jest.mock("@/lib/supabase/session", () => ({
 }));
 
 const { getAuthenticatedClient, requireAuthenticatedClient } = require("@/lib/supabase/session");
-const { TripProvider, useTripContext } = require("@/context/TripContext");
+const { TripProvider, useTripContext } = require("@/features/trips/TripContext");
 
 let dbTripRow: Record<string, unknown>;
 let updatePayloads: Record<string, unknown>[] = [];

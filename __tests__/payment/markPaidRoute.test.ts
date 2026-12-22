@@ -97,7 +97,7 @@ describe("POST /api/payment/mark-paid (Issue #350)", () => {
       ],
     } = options;
 
-    const fetchMock = jest.fn(async (input: RequestInfo | URL) => {
+    const fetchMock = jest.fn(async (input: RequestInfo | URL, _init?: RequestInit) => {
       const url = typeof input === "string" ? input : input.toString();
 
       if (url.includes("/rest/v1/expenses")) {
