@@ -312,7 +312,7 @@ In a Horizon-only setup there is no shared source of truth for payment status â€
 
 ### Real-Time Events
 
-The contract emits a `pmt_rec` event when a payment record is written. `hooks/useContractEvents.ts` polls the Soroban RPC every 10 seconds and on browser tab focus, then exposes fetched events for display. It does not synchronize application state or confirm the underlying Stellar payment.
+The contract emits a `pmt_rec` event when a payment record is written. `features/payments/useContractEvents.ts` polls the Soroban RPC every 10 seconds and on browser tab focus, then exposes fetched events for display. It does not synchronize application state or confirm the underlying Stellar payment.
 
 ---
 
@@ -480,9 +480,13 @@ The Rust suite covers initialization, authorization, upgrades and migration, att
 app/                    Next.js pages, auth/payment APIs, and health endpoint
   api/auth/             challenge, verify, session, and signout routes
   api/health/           deployment configuration health check
-components/             auth, dashboard, expenses, landing, payment, PWA, trips, wallet, and UI
-context/                auth, wallet, expense, and trip state
-hooks/                  wallet, expense, trip, payment, and contract-event hooks
+components/             dashboard, landing, layout, observability, OG, PWA, and shared UI
+features/               feature-specific React components, providers, and hooks
+  auth/                 session state and access guards
+  expenses/             expense state, forms, splits, and receipts
+  payments/             payment UI, payment processing, and contract events
+  trips/                trip state, share coverage, and settlement UI
+  wallet/               wallet state, connection UI, and wallet-scoped collections
 lib/auth/               challenge validation, JWT, revocation, rate limiting, and shared state
 lib/config/             production environment requirements
 lib/errors/             safe user-facing error mapping

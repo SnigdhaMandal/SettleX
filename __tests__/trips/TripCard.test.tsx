@@ -2,7 +2,7 @@
 
 import React from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { TripCard } from "@/components/trips/TripCard";
+import { TripCard } from "@/features/trips/components/TripCard";
 import type { Trip } from "@/types/trip";
 
 jest.mock("next/link", () => ({

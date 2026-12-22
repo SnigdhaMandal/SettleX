@@ -9,7 +9,7 @@ const { render, waitFor, act } = require("@testing-library/react");
 const WALLET = "GDQNY3PBOJOKYZSRMK2S7LHHGWZIUISD4QORETLMXEWXBI7KFZZMKTL3";
 
 const mockReconcile = jest.fn(async () => {});
-jest.mock("@/context/WalletContext", () => ({
+jest.mock("@/features/wallet/WalletContext", () => ({
   useWalletContext: () => ({ publicKey: WALLET, reconcile: mockReconcile }),
 }));
 
@@ -22,8 +22,8 @@ jest.mock("@/lib/supabase/session", () => ({
 }));
 
 const { getAuthenticatedClient, requireAuthenticatedClient } = require("@/lib/supabase/session");
-const { ExpenseProvider, useExpenseContext } = require("@/context/ExpenseContext");
-const { TripProvider, useTripContext } = require("@/context/TripContext");
+const { ExpenseProvider, useExpenseContext } = require("@/features/expenses/ExpenseContext") as typeof import("@/features/expenses/ExpenseContext");
+const { TripProvider, useTripContext } = require("@/features/trips/TripContext");
 
 let dbExpenses: Record<string, unknown>[] = [];
 let dbTrips: Record<string, unknown>[] = [];

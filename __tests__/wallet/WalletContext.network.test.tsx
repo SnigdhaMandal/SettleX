@@ -1,7 +1,7 @@
 /** @jest-environment jsdom */
 
 import React from "react";
-import { WalletProvider, useWalletContext } from "@/context/WalletContext";
+import { WalletProvider, useWalletContext } from "@/features/wallet/WalletContext";
 
 const { act, render, screen } = require("@testing-library/react");
 
