@@ -32,7 +32,7 @@ describe("internal detail is never shown to a user", () => {
     ["transport failure", "Failed to fetch"],
     ["network error", "NetworkError when attempting to fetch resource."],
     ["developer invariant", "useExpenseContext must be used within <ExpenseProvider />"],
-    ["stack frame", "at ExpenseProvider (context/ExpenseContext.tsx:143:11)"],
+    ["stack frame", "at ExpenseProvider (features/expenses/ExpenseContext.tsx:143:11)"],
     ["JSON dump", '{"code":"42501","message":"permission denied"}'],
     ["a JWT", "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.sig"],
     ["a bearer token", "Bearer tok_abc123"],

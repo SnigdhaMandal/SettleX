@@ -2,11 +2,11 @@
 
 import React from "react";
 import { render, screen } from "@testing-library/react";
-import { PaymentRow } from "@/components/expenses/PaymentRow";
+import { PaymentRow } from "@/features/expenses/components/PaymentRow";
 import { deriveRawDebts } from "@/lib/settlement/netBalance";
 import type { Expense, SplitShare } from "@/types/expense";
 
-jest.mock("@/hooks/useWallet", () => ({
+jest.mock("@/features/wallet/useWallet", () => ({
   useWallet: () => ({ isNetworkCompatible: true }),
 }));
 

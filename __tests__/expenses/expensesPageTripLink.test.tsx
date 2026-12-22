@@ -3,7 +3,7 @@
 import React from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
 import ExpensesPage from "@/app/expenses/page";
-import { usePayment } from "@/hooks/usePayment";
+import { usePayment } from "@/features/payments/usePayment";
 import type { Expense } from "@/types/expense";
 import type { Trip } from "@/types/trip";
 
@@ -34,19 +34,19 @@ jest.mock("framer-motion", () => {
   };
 });
 
-jest.mock("@/components/auth/AuthGuard", () => ({
+jest.mock("@/features/auth/components/AuthGuard", () => ({
   AuthGuard: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
 
-jest.mock("@/components/wallet/ConnectWalletButton", () => ({
+jest.mock("@/features/wallet/components/ConnectWalletButton", () => ({
   ConnectWalletButton: () => <button>Connect Wallet</button>,
 }));
 
-jest.mock("@/components/expenses/ExpenseForm", () => ({
+jest.mock("@/features/expenses/components/ExpenseForm", () => ({
   ExpenseForm: () => <div>ExpenseForm</div>,
 }));
 
-jest.mock("@/components/expenses/SplitCalculator", () => ({
+jest.mock("@/features/expenses/components/SplitCalculator", () => ({
   SplitCalculator: ({
     shares,
     onPay,
@@ -64,23 +64,23 @@ jest.mock("@/components/expenses/SplitCalculator", () => ({
   ),
 }));
 
-jest.mock("@/components/payment/PaymentStatus", () => ({
+jest.mock("@/features/payments/components/PaymentStatus", () => ({
   PaymentStatus: () => <div>PaymentStatus</div>,
 }));
 
-jest.mock("@/hooks/useWallet", () => ({
+jest.mock("@/features/wallet/useWallet", () => ({
   useWallet: () => ({
     publicKey: "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
   }),
 }));
 
-jest.mock("@/context/AuthContext", () => ({
+jest.mock("@/features/auth/AuthContext", () => ({
   useAuth: () => ({
     user: { id: "user-1", displayName: "Alice" },
   }),
 }));
 
-jest.mock("@/hooks/useTripShareCoverage", () => ({
+jest.mock("@/features/trips/useTripShareCoverage", () => ({
   useTripShareCoverage: () => ({ coverage: new Map(), unavailable: false }),
 }));
 
@@ -94,22 +94,22 @@ jest.mock("@/components/ui/Toast", () => ({
   }),
 }));
 
-jest.mock("@/hooks/useExpense", () => ({
+jest.mock("@/features/expenses/useExpense", () => ({
   useExpense: jest.fn(),
 }));
 
-jest.mock("@/hooks/useTrip", () => ({
+jest.mock("@/features/trips/useTrip", () => ({
   useTrip: jest.fn(),
 }));
 
-jest.mock("@/hooks/usePayment", () => ({
+jest.mock("@/features/payments/usePayment", () => ({
   usePayment: jest.fn(),
 }));
 
 describe("ExpensesPage trip linking (Issue #210)", () => {
-  const mockedUseExpense = jest.requireMock("@/hooks/useExpense").useExpense;
-  const mockedUseTrip = jest.requireMock("@/hooks/useTrip").useTrip;
-  const mockedUsePayment = jest.requireMock("@/hooks/usePayment").usePayment;
+  const mockedUseExpense = jest.requireMock("@/features/expenses/useExpense").useExpense;
+  const mockedUseTrip = jest.requireMock("@/features/trips/useTrip").useTrip;
+  const mockedUsePayment = jest.requireMock("@/features/payments/usePayment").usePayment;
 
   const mockPayShare = jest.fn();
 
