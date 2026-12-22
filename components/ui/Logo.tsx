@@ -1,5 +1,5 @@
 import React from "react";
-import { cn } from "@/lib/utils";
+import { cn } from "@/lib/utils/classes";
 
 interface SettleXLogoProps {
   /** Controls the overall scale of the logo */

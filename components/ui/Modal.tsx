@@ -4,7 +4,7 @@ import React, { useEffect, useId, useRef } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { motion, AnimatePresence } from "framer-motion";
 import { X } from "lucide-react";
-import { cn } from "@/lib/utils";
+import { cn } from "@/lib/utils/classes";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 

@@ -5,7 +5,8 @@ import Link from "next/link";
 import { motion } from "framer-motion";
 import { Users, ReceiptText, ChevronRight, Trash2, CheckCheck } from "lucide-react";
 import type { Trip } from "@/types/trip";
-import { cn, formatXLM } from "@/lib/utils";
+import { cn } from "@/lib/utils/classes";
+import { formatXLM } from "@/lib/utils/formatters";
 
 interface TripCardProps {
   trip: Trip;
