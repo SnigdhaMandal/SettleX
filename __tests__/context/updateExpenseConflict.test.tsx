@@ -19,7 +19,7 @@ const WALLET = "GDQNY3PBOJOKYZSRMK2S7LHHGWZIUISD4QORETLMXEWXBI7KFZZMKTL3";
 
 // Stable across renders: getClient lists `reconcile` as a dependency.
 const mockReconcile = jest.fn(async () => {});
-jest.mock("@/context/WalletContext", () => ({
+jest.mock("@/features/wallet/WalletContext", () => ({
   useWalletContext: () => ({ publicKey: WALLET, reconcile: mockReconcile }),
 }));
 
@@ -32,7 +32,7 @@ jest.mock("@/lib/supabase/session", () => ({
 }));
 
 const { getAuthenticatedClient, requireAuthenticatedClient } = require("@/lib/supabase/session");
-const { ExpenseProvider, useExpenseContext } = require("@/context/ExpenseContext");
+const { ExpenseProvider, useExpenseContext } = require("@/features/expenses/ExpenseContext");
 
 /** The row as the database holds it, shared by the mock client below. */
 let dbRow: Record<string, unknown>;

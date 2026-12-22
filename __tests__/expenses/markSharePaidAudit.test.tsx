@@ -4,13 +4,13 @@ import React from "react";
 import * as fs from "fs";
 import * as path from "path";
 import { render, screen } from "@testing-library/react";
-import { PaymentRow } from "@/components/expenses/PaymentRow";
-import { ReceiptModal } from "@/components/expenses/ReceiptModal";
+import { PaymentRow } from "@/features/expenses/components/PaymentRow";
+import { ReceiptModal } from "@/features/expenses/components/ReceiptModal";
 import type { SplitShare } from "@/types/expense";
 
 // PaymentRow reads network compatibility from the wallet context; these tests
 // render it standalone, so stand in for the provider.
-jest.mock("@/hooks/useWallet", () => ({
+jest.mock("@/features/wallet/useWallet", () => ({
   useWallet: () => ({ isNetworkCompatible: true }),
 }));
 
