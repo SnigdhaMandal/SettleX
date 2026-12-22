@@ -24,7 +24,7 @@ import {
   CONTRACT_ID,
   stellarNetworkLabel,
 } from "@/lib/utils/constants";
-import { formatXLM } from "@/lib/utils";
+import { formatXLM } from "@/lib/utils/formatters";
 import { countMetric, reportError } from "@/lib/observability/logger";
 import { userFacingMessage } from "@/lib/errors/userMessage";
 import {

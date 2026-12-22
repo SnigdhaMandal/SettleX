@@ -11,7 +11,7 @@ import React, {
 } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { CheckCircle2, XCircle, Info, X } from "lucide-react";
-import { cn } from "@/lib/utils";
+import { cn } from "@/lib/utils/classes";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
