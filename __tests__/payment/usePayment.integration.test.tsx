@@ -22,10 +22,10 @@ jest.mock("@/lib/stellar/contract", () => ({
 jest.mock("@/lib/freighter", () => ({
   signXDR: jest.fn(),
 }));
-jest.mock("@/hooks/useWallet", () => ({
+jest.mock("@/features/wallet/useWallet", () => ({
   useWallet: jest.fn(),
 }));
-jest.mock("@/hooks/useTrip", () => ({
+jest.mock("@/features/trips/useTrip", () => ({
   useTrip: () => ({
     trips: [
       { id: "trip-1", expenseIds: ["exp-1"] },
@@ -38,7 +38,7 @@ jest.mock("@/lib/settlement/tripSettlements", () => ({
   fetchTripSettlements: jest.fn(async () => ({ ok: true, settlements: [] })),
 }));
 jest.mock("@/lib/stellar/events", () => ({ fetchTripPaymentHistory: async () => [] }));
-jest.mock("@/hooks/useExpense", () => ({
+jest.mock("@/features/expenses/useExpense", () => ({
   useExpense: jest.fn(),
 }));
 jest.mock("@/components/ui/Toast", () => ({
@@ -54,9 +54,9 @@ const SIGNED_HASH = "a".repeat(64);
 const PENDING_KEY = "settlex:pendingPayments:GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
 
 describe("usePayment integration flow", () => {
-  const { usePayment } = require("@/hooks/usePayment") as typeof import("@/hooks/usePayment");
-  const mockedUseWallet = (jest.requireMock("@/hooks/useWallet") as { useWallet: jest.Mock }).useWallet;
-  const mockedUseExpense = (jest.requireMock("@/hooks/useExpense") as { useExpense: jest.Mock }).useExpense;
+  const { usePayment } = require("@/features/payments/usePayment") as typeof import("@/features/payments/usePayment");
+  const mockedUseWallet = (jest.requireMock("@/features/wallet/useWallet") as { useWallet: jest.Mock }).useWallet;
+  const mockedUseExpense = (jest.requireMock("@/features/expenses/useExpense") as { useExpense: jest.Mock }).useExpense;
   const mockedUseToast = (jest.requireMock("@/components/ui/Toast") as { useToast: jest.Mock }).useToast;
 
   const mockRefreshBalance = jest.fn();

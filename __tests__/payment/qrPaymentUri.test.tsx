@@ -7,7 +7,7 @@
  */
 import React from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { PaymentRow } from "@/components/expenses/PaymentRow";
+import { PaymentRow } from "@/features/expenses/components/PaymentRow";
 import { buildQRPaymentURI, parseQRPaymentURI } from "@/lib/qr/generator";
 import { shareMemo } from "@/lib/stellar/memo";
 import { NETWORK_PASSPHRASE } from "@/lib/utils/constants";
@@ -31,10 +31,10 @@ jest.mock("framer-motion", () => {
     AnimatePresence: ({ children }: { children: React.ReactNode }) => <>{children}</>,
   };
 });
-jest.mock("@/hooks/useWallet", () => ({
+jest.mock("@/features/wallet/useWallet", () => ({
   useWallet: () => ({ isNetworkCompatible: true }),
 }));
-jest.mock("@/components/expenses/ReceiptModal", () => ({
+jest.mock("@/features/expenses/components/ReceiptModal", () => ({
   ReceiptModal: () => null,
 }));
 const mockQrValues: string[] = [];
