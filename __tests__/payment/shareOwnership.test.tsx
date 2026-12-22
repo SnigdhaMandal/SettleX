@@ -7,7 +7,7 @@
  */
 import React from "react";
 import { render, screen } from "@testing-library/react";
-import { PaymentRow } from "@/components/expenses/PaymentRow";
+import { PaymentRow } from "@/features/expenses/components/PaymentRow";
 import { canWalletPayShare, sameWallet, sharePaymentDenial } from "@/lib/payments/shareOwnership";
 import type { SplitShare } from "@/types/expense";
 
@@ -24,17 +24,17 @@ jest.mock("framer-motion", () => ({
     }: React.HTMLAttributes<HTMLDivElement> & Record<string, unknown>) => <div {...props}>{children}</div>,
   },
 }));
-jest.mock("@/hooks/useWallet", () => ({
+jest.mock("@/features/wallet/useWallet", () => ({
   useWallet: () => ({ isNetworkCompatible: true }),
 }));
 const mockQrData: unknown[] = [];
-jest.mock("@/components/payment/QRCodeDisplay", () => ({
+jest.mock("@/features/payments/components/QRCodeDisplay", () => ({
   QRToggle: ({ data }: { data: unknown }) => {
     mockQrData.push(data);
     return <div data-testid="qr-toggle" />;
   },
 }));
-jest.mock("@/components/expenses/ReceiptModal", () => ({
+jest.mock("@/features/expenses/components/ReceiptModal", () => ({
   ReceiptModal: () => null,
 }));
 
