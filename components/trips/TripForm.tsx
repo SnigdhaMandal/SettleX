@@ -5,7 +5,7 @@ import { Plus, Trash2, UserPlus } from "lucide-react";
 import type { Member } from "@/types/expense";
 import type { TripFormData } from "@/types/trip";
 import { Input } from "@/components/ui/Input";
-import { cn } from "@/lib/utils";
+import { cn } from "@/lib/utils/classes";
 import { useAuth } from "@/context/AuthContext";
 
 interface TripFormProps {
