@@ -27,7 +27,8 @@ import {
 import { PayButton } from "@/components/payment/PayButton";
 import { PaymentStatus } from "@/components/payment/PaymentStatus";
 import type { PaymentState } from "@/hooks/usePayment";
-import { cn, formatXLM } from "@/lib/utils";
+import { cn } from "@/lib/utils/classes";
+import { formatXLM } from "@/lib/utils/formatters";
 import { userFacingMessage } from "@/lib/errors/userMessage";
 import { sameWallet } from "@/lib/payments/shareOwnership";
 import { checkTransactionOnHorizon } from "@/lib/payments/pendingPayments";
