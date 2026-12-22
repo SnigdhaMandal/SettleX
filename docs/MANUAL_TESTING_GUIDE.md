@@ -34,6 +34,11 @@ For **each** installed wallet (Freighter, xBull, Lobstr, Rabet):
 ## 3a. Contract receipt scope
 - [ ] Open a `record_payment` transaction on Stellar Expert: it invokes only the settlement contract (no nested contract call) and moves no XLM. The XLM transfer is the separate Horizon payment.
 
+## 3b. Settle a trip with a net transfer
+- [ ] Split a 10 XLM trip expense equally between two members. Confirm the other member owes the payer 5 XLM.
+- [ ] Settle the 5 XLM through the trip's net transfer flow and reload both the trip and the expense.
+- [ ] Verify the trip balance is zero and the expense no longer offers to pay the same share again.
+
 ## 4. Cross-user sync (needs Supabase)
 - [ ] Open the same trip in a second browser/user; an expense or payment update appears in the other within about five seconds while the page is visible.
 - [ ] Hide the second browser tab, make a change, then return to it; it refreshes promptly without a manual reload.
