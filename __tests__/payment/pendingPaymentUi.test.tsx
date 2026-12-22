@@ -2,8 +2,8 @@
 
 import React from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { PaymentStatus } from "@/components/payment/PaymentStatus";
-import { PaymentRow } from "@/components/expenses/PaymentRow";
+import { PaymentStatus } from "@/features/payments/components/PaymentStatus";
+import { PaymentRow } from "@/features/expenses/components/PaymentRow";
 import type { SplitShare } from "@/types/expense";
 
 jest.mock("framer-motion", () => {
@@ -23,13 +23,13 @@ jest.mock("framer-motion", () => {
     AnimatePresence: ({ children }: { children: React.ReactNode }) => <>{children}</>,
   };
 });
-jest.mock("@/hooks/useWallet", () => ({
+jest.mock("@/features/wallet/useWallet", () => ({
   useWallet: () => ({ isNetworkCompatible: true }),
 }));
-jest.mock("@/components/payment/QRCodeDisplay", () => ({
+jest.mock("@/features/payments/components/QRCodeDisplay", () => ({
   QRToggle: () => <div data-testid="qr-toggle" />,
 }));
-jest.mock("@/components/expenses/ReceiptModal", () => ({
+jest.mock("@/features/expenses/components/ReceiptModal", () => ({
   ReceiptModal: () => null,
 }));
 

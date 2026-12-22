@@ -17,15 +17,15 @@ jest.mock("@/lib/stellar/contract", () => ({
   recordPaymentOnChain: jest.fn(),
 }));
 jest.mock("@/lib/freighter", () => ({ signXDR: jest.fn() }));
-jest.mock("@/hooks/useWallet", () => ({ useWallet: jest.fn() }));
-jest.mock("@/hooks/useTrip", () => ({
+jest.mock("@/features/wallet/useWallet", () => ({ useWallet: jest.fn() }));
+jest.mock("@/features/trips/useTrip", () => ({
   useTrip: () => ({ trips: [{ id: "trip-1", expenseIds: [EXPENSE_ID] }] }),
 }));
 jest.mock("@/lib/settlement/tripSettlements", () => ({
   fetchTripSettlements: async () => ({ ok: true, settlements: [] }),
 }));
 jest.mock("@/lib/stellar/events", () => ({ fetchTripPaymentHistory: async () => [] }));
-jest.mock("@/hooks/useExpense", () => ({ useExpense: jest.fn() }));
+jest.mock("@/features/expenses/useExpense", () => ({ useExpense: jest.fn() }));
 jest.mock("@/components/ui/Toast", () => ({ useToast: jest.fn() }));
 jest.mock("@/lib/supabase/session", () => ({
   getAuthenticatedClient: jest.fn(async () => null),
@@ -66,9 +66,9 @@ function mockHorizon(memo: string, to = CREDITOR) {
 }
 
 describe("usePayment.reconcileQrPayment", () => {
-  const { usePayment } = require("@/hooks/usePayment") as typeof import("@/hooks/usePayment");
-  const mockedUseWallet = (jest.requireMock("@/hooks/useWallet") as { useWallet: jest.Mock }).useWallet;
-  const mockedUseExpense = (jest.requireMock("@/hooks/useExpense") as { useExpense: jest.Mock }).useExpense;
+  const { usePayment } = require("@/features/payments/usePayment") as typeof import("@/features/payments/usePayment");
+  const mockedUseWallet = (jest.requireMock("@/features/wallet/useWallet") as { useWallet: jest.Mock }).useWallet;
+  const mockedUseExpense = (jest.requireMock("@/features/expenses/useExpense") as { useExpense: jest.Mock }).useExpense;
   const mockedUseToast = (jest.requireMock("@/components/ui/Toast") as { useToast: jest.Mock }).useToast;
   const mockMarkSharePaid = jest.fn(async () => {});
   const toastError = jest.fn();
