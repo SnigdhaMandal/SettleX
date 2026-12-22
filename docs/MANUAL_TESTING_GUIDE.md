@@ -45,6 +45,11 @@ For **each** installed wallet (Freighter, xBull, Lobstr, Rabet):
 - [ ] In DevTools, confirm `/api/auth/verify` does not return an access token in its JSON body and the session cookie is HttpOnly.
 - [ ] Confirm Supabase REST requests go to the same-origin `/api/supabase/rest/v1/*` route, not directly to the Supabase URL.
 
+## 4a. Preserve transfer history when archiving a trip
+- [ ] As the trip creator, open a trip with a partial transfer and note its amount and transaction hash.
+- [ ] Confirm deletion is blocked. Choose **Archive** and verify the trip disappears from the active list.
+- [ ] Choose **Show archived trips**, then **Restore**. Reopen the trip from the active list and verify the expense, transfer amount and hash are unchanged.
+
 ## 5. PWA
 - [ ] `npm run build && npm run start`, open in Chrome → install prompt appears; install works and launches standalone with the correct icon.
 - [ ] DevTools → Application → Manifest: no errors; maskable icon present.
