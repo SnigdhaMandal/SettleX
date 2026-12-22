@@ -26,7 +26,7 @@ const RESPONSE_HEADERS = [
   "vary",
 ] as const;
 
-type RouteContext = { params: { path: string[] } };
+type RouteContext = { params: Promise<{ path: string[] }> };
 
 async function proxy(request: Request, context: RouteContext) {
   const logger = requestLogger("api.supabase.proxy", request);
@@ -39,7 +39,7 @@ async function proxy(request: Request, context: RouteContext) {
     );
   }
 
-  const { path } = context.params;
+  const { path } = await context.params;
   if (
     path.length < 3 ||
     path[0] !== "rest" ||
