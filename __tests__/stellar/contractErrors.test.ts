@@ -17,6 +17,7 @@ describe("decodeContractError", () => {
     [ContractErrorCode.Unauthorized, "Authorization failed for this operation."],
     [ContractErrorCode.InvalidPage, "Payment history page size is invalid."],
     [ContractErrorCode.IndexOverflow, "Payment history index is full."],
+    [ContractErrorCode.TxHashAlreadyUsed, "This transaction hash has already been recorded."],
   ])("maps known code #%s to the expected message", (code, expected) => {
     expect(decodeContractError(`Error(Contract, #${code})`)).toBe(expected);
   });
