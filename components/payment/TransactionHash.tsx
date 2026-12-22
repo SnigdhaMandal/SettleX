@@ -3,7 +3,7 @@
 import React, { useState } from "react";
 import { ExternalLink, Copy, Check } from "lucide-react";
 import { STELLAR_EXPLORER } from "@/lib/utils/constants";
-import { cn } from "@/lib/utils";
+import { cn } from "@/lib/utils/classes";
 
 interface TransactionHashProps {
   hash: string;

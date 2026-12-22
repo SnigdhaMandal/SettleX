@@ -1,4 +1,5 @@
-import { formatAddress, formatXLM, cn } from "@/lib/utils";
+import { cn } from "@/lib/utils/classes";
+import { formatAddress, formatXLM } from "@/lib/utils/formatters";
 
 // ─── formatAddress ────────────────────────────────────────────────────────────
 

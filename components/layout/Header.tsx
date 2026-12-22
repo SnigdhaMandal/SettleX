@@ -6,7 +6,8 @@ import { motion, AnimatePresence } from "framer-motion";
 import { Menu, X, LogOut, User, LayoutDashboard, Receipt, Map, ChevronDown, Copy } from "lucide-react";
 import { useWallet } from "@/hooks/useWallet";
 import { useAuth } from "@/context/AuthContext";
-import { cn, formatAddress } from "@/lib/utils";
+import { cn } from "@/lib/utils/classes";
+import { formatAddress } from "@/lib/utils/formatters";
 import { SettleXLogo } from "@/components/ui/Logo";
 
 const navLinks = [

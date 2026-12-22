@@ -2,7 +2,8 @@
 
 import React from "react";
 import { Zap, Loader2 } from "lucide-react";
-import { cn, formatXLM } from "@/lib/utils";
+import { cn } from "@/lib/utils/classes";
+import { formatXLM } from "@/lib/utils/formatters";
 
 interface PayButtonProps {
   amount: string;
