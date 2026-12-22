@@ -23,6 +23,11 @@ For **each** installed wallet (Freighter, xBull, Lobstr, Rabet):
 - [ ] Try **equal** and **custom weight** splits — shares recompute live and sum to the total.
 - [ ] Validation blocks zero/negative amounts and malformed addresses.
 
+## 2a. Edit an unpaid expense
+- [ ] Split 10 XLM equally between two members and have the second member accept without paying.
+- [ ] As the creator, change only the title. Reload and verify the second member's acceptance is preserved.
+- [ ] Change the total to 12 XLM. Verify the second member now owes 6 XLM and must accept again.
+
 ## 3. Pay a share (the core flow)
 - [ ] Click Pay → wallet prompts to sign → confirm.
 - [ ] Status walks through building → signing → submitting → recording.
