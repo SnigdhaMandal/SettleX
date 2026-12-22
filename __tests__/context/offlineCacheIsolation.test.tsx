@@ -9,8 +9,8 @@
  * window before B signed — or forever, if B never signed.
  */
 import React from "react";
-import { ExpenseProvider, useExpenseContext } from "@/context/ExpenseContext";
-import { TripProvider, useTripContext } from "@/context/TripContext";
+import { ExpenseProvider, useExpenseContext } from "@/features/expenses/ExpenseContext";
+import { TripProvider, useTripContext } from "@/features/trips/TripContext";
 import {
   LS_EXPENSES,
   LS_TRIPS,
@@ -34,7 +34,7 @@ jest.mock("@/lib/supabase/session", () => ({
 let mockPublicKey: string | null = null;
 // Stable across renders: getClient lists `reconcile` as a dependency.
 const mockReconcile = jest.fn(async () => {});
-jest.mock("@/context/WalletContext", () => ({
+jest.mock("@/features/wallet/WalletContext", () => ({
   useWalletContext: () => ({ publicKey: mockPublicKey, reconcile: mockReconcile }),
 }));
 

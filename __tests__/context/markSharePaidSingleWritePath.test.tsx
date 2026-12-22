@@ -19,7 +19,7 @@ const WALLET = "GDQNY3PBOJOKYZSRMK2S7LHHGWZIUISD4QORETLMXEWXBI7KFZZMKTL3";
 const TX_HASH = "c".repeat(64);
 
 const mockReconcile = jest.fn(async () => {});
-jest.mock("@/context/WalletContext", () => ({
+jest.mock("@/features/wallet/WalletContext", () => ({
   useWalletContext: () => ({ publicKey: WALLET, reconcile: mockReconcile }),
 }));
 
@@ -37,7 +37,7 @@ jest.mock("@/lib/observability/logger", () => ({
 }));
 
 const { getAuthenticatedClient, requireAuthenticatedClient } = require("@/lib/supabase/session");
-const { ExpenseProvider, useExpenseContext } = require("@/context/ExpenseContext");
+const { ExpenseProvider, useExpenseContext } = require("@/features/expenses/ExpenseContext");
 
 function baseRow() {
   return {
@@ -219,13 +219,14 @@ describe("markSharePaid single write path (Issues #206, #350)", () => {
 
   it("applies the row returned by the server route on success, with no direct write", async () => {
     const row = baseRow();
-    row.shares[1] = {
+    const paidShare = {
       ...row.shares[1],
       paid: true,
       verified: true,
       claimed: false,
       txHash: TX_HASH,
-    } as typeof row.shares[1];
+    };
+    row.shares[1] = paidShare;
     markPaidResponse = { ok: true, status: 200, body: { expense: row } };
 
     await act(async () => {
