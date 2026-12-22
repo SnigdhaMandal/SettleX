@@ -4,7 +4,8 @@ import React from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { ReceiptText, Inbox } from "lucide-react";
 import type { Expense } from "@/types/expense";
-import { cn, formatXLM } from "@/lib/utils";
+import { cn } from "@/lib/utils/classes";
+import { formatXLM } from "@/lib/utils/formatters";
 
 interface ExpenseListProps {
   expenses: Expense[];

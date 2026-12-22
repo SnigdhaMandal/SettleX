@@ -4,9 +4,9 @@ import React, { useState } from "react";
 import { Copy, Check, RefreshCw, ExternalLink, LogOut } from "lucide-react";
 import { useWallet } from "@/hooks/useWallet";
 import { Spinner } from "@/components/ui/Spinner";
-import { formatAddress, formatXLM } from "@/lib/utils";
+import { formatAddress, formatXLM } from "@/lib/utils/formatters";
 import { STELLAR_EXPLORER } from "@/lib/utils/constants";
-import { cn } from "@/lib/utils";
+import { cn } from "@/lib/utils/classes";
 
 /** Full wallet info panel for the dashboard sidebar or page header. */
 export function WalletInfo({ className }: { className?: string }) {

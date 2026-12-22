@@ -6,7 +6,8 @@ import { motion, AnimatePresence } from "framer-motion";
 import { QrCode, Copy, Check, X } from "lucide-react";
 import { buildQRPaymentURI } from "@/lib/qr/generator";
 import type { QRPaymentData } from "@/lib/qr/generator";
-import { cn, formatXLM } from "@/lib/utils";
+import { cn } from "@/lib/utils/classes";
+import { formatXLM } from "@/lib/utils/formatters";
 import { STELLAR_NETWORK, stellarNetworkLabel } from "@/lib/utils/constants";
 
 interface QRCodeDisplayProps {

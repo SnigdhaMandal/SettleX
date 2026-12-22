@@ -1,10 +1,4 @@
-import { type ClassValue, clsx } from "clsx";
-import { twMerge } from "tailwind-merge";
-import { xlmToStroops } from "./split/calculator";
-
-export function cn(...inputs: ClassValue[]) {
-  return twMerge(clsx(inputs));
-}
+import { xlmToStroops } from "../split/calculator";
 
 export function formatAddress(address: string, chars = 6): string {
   if (!address) return "";
