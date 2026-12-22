@@ -46,6 +46,7 @@ describe("authenticated Supabase REST proxy", () => {
         headers: { "content-type": "application/json", "content-range": "0-0/1" },
       });
     });
+    upstream.mockResolvedValueOnce(Response.json(false));
     global.fetch = upstream as unknown as typeof fetch;
 
     const request = requestWithCookie(token);
@@ -58,6 +59,17 @@ describe("authenticated Supabase REST proxy", () => {
       expect.objectContaining({ method: "POST", cache: "no-store" }),
     );
     expect(response.headers.get("Cache-Control")).toBe("no-store");
+  });
+
+  it("returns 401 before forwarding a revoked request", async () => {
+    const { token } = issueAccessToken({ walletAddress, secret, ttlSeconds: 3600 });
+    const upstream = jest.fn().mockResolvedValue(Response.json(true));
+    global.fetch = upstream;
+    const response = await POST(requestWithCookie(token), {
+      params: { path: ["rest", "v1", "expenses"] },
+    });
+    expect(response.status).toBe(401);
+    expect(upstream).toHaveBeenCalledTimes(1);
   });
 
   it("rejects cross-origin writes", async () => {
