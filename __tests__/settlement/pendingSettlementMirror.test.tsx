@@ -2,7 +2,7 @@
 
 import React from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { SettlementSummary } from "@/components/trips/SettlementSummary";
+import { SettlementSummary } from "@/features/trips/components/SettlementSummary";
 import { buildPaymentTransaction } from "@/lib/stellar/buildTransaction";
 import { settlementMemo } from "@/lib/stellar/memo";
 import { recordPaymentOnChain } from "@/lib/stellar/contract";
@@ -57,7 +57,7 @@ jest.mock("@/lib/freighter", () => ({
   signXDR: jest.fn(),
 }));
 
-jest.mock("@/hooks/useWallet", () => ({
+jest.mock("@/features/wallet/useWallet", () => ({
   useWallet: jest.fn(),
 }));
 
@@ -116,7 +116,7 @@ const expenses: Expense[] = [
 describe("Cross-device pending settlement protection (Issue #346)", () => {
   const originalFetch = global.fetch;
   const mockedGetClient = jest.mocked(getAuthenticatedClient);
-  const mockedUseWallet = jest.requireMock("@/hooks/useWallet").useWallet;
+  const mockedUseWallet = jest.requireMock("@/features/wallet/useWallet").useWallet;
   const mockedUseToast = jest.requireMock("@/components/ui/Toast").useToast;
 
   beforeEach(() => {

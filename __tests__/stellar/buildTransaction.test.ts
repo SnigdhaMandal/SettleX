@@ -42,6 +42,7 @@ describe("buildPaymentTransaction", () => {
     expect(result.xdr.length).toBeGreaterThan(20);
     expect(result.memo).toBe(shareMemo("exp-1", "m2"));
     const tx = TransactionBuilder.fromXDR(result.xdr, NETWORK_PASSPHRASE);
+    if (!("memo" in tx)) throw new Error("Expected a regular transaction");
     expect(tx.memo.type).toBe(Memo.text("x").type);
     expect(String(tx.memo.value)).toBe(shareMemo("exp-1", "m2"));
     // 200 * 1.5 = 300

@@ -25,7 +25,7 @@ jest.mock("@/lib/utils/constants", () => ({
   HORIZON_URL: "https://horizon-testnet.stellar.org",
 }));
 
-import { useContractEvents } from "@/hooks/useContractEvents";
+import { useContractEvents } from "@/features/payments/useContractEvents";
 import { fetchContractEvents, fetchTripPaymentHistory } from "@/lib/stellar/events";
 import * as eventsModule from "@/lib/stellar/events";
 

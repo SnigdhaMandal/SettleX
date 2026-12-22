@@ -4,8 +4,8 @@ import React from "react";
 import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import ExpensesPage from "@/app/expenses/page";
 import TripDetailPage from "@/app/trips/[id]/page";
-import { useTripShareCoverage } from "@/hooks/useTripShareCoverage";
-import { useTripSettlements } from "@/hooks/useTripSettlements";
+import { useTripShareCoverage } from "@/features/trips/useTripShareCoverage";
+import { useTripSettlements } from "@/features/trips/useTripSettlements";
 import {
   fetchTripSettlements,
   type FetchTripSettlementsResult,
@@ -54,11 +54,11 @@ jest.mock("framer-motion", () => {
   };
 });
 
-jest.mock("@/components/auth/AuthGuard", () => ({
+jest.mock("@/features/auth/components/AuthGuard", () => ({
   AuthGuard: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
 
-jest.mock("@/components/wallet/ConnectWalletButton", () => ({
+jest.mock("@/features/wallet/components/ConnectWalletButton", () => ({
   ConnectWalletButton: () => <button type="button">Connect Wallet</button>,
 }));
 
@@ -66,19 +66,19 @@ jest.mock("@/components/ui/Modal", () => ({
   Modal: () => null,
 }));
 
-jest.mock("@/components/expenses/ExpenseForm", () => ({
+jest.mock("@/features/expenses/components/ExpenseForm", () => ({
   ExpenseForm: () => null,
 }));
 
-jest.mock("@/components/payment/PaymentStatus", () => ({
+jest.mock("@/features/payments/components/PaymentStatus", () => ({
   PaymentStatus: () => null,
 }));
 
-jest.mock("@/components/payment/QRCodeDisplay", () => ({
+jest.mock("@/features/payments/components/QRCodeDisplay", () => ({
   QRToggle: () => <div data-testid="qr-toggle" />,
 }));
 
-jest.mock("@/components/expenses/ReceiptModal", () => ({
+jest.mock("@/features/expenses/components/ReceiptModal", () => ({
   ReceiptModal: () => null,
 }));
 
@@ -126,7 +126,7 @@ const recordedSettlement: TripSettlement = {
   createdAt: "2026-01-01T00:00:00.000Z",
 };
 
-jest.mock("@/hooks/useWallet", () => ({
+jest.mock("@/features/wallet/useWallet", () => ({
   useWallet: () => ({
     publicKey: BOB_WALLET,
     isNetworkCompatible: true,
@@ -135,7 +135,7 @@ jest.mock("@/hooks/useWallet", () => ({
   }),
 }));
 
-jest.mock("@/context/AuthContext", () => ({
+jest.mock("@/features/auth/AuthContext", () => ({
   useAuth: () => ({
     user: { id: "u-1", displayName: "Bob" },
   }),
@@ -149,7 +149,7 @@ jest.mock("@/components/ui/Toast", () => ({
   }),
 }));
 
-jest.mock("@/hooks/useTrip", () => ({
+jest.mock("@/features/trips/useTrip", () => ({
   useTrip: () => ({
     trips: [trip],
     getTrip: () => trip,
@@ -158,7 +158,7 @@ jest.mock("@/hooks/useTrip", () => ({
   }),
 }));
 
-jest.mock("@/hooks/useExpense", () => ({
+jest.mock("@/features/expenses/useExpense", () => ({
   useExpense: () => ({
     expenses: [expense],
     addExpense: jest.fn(),
@@ -166,7 +166,7 @@ jest.mock("@/hooks/useExpense", () => ({
   }),
 }));
 
-jest.mock("@/hooks/useContractEvents", () => ({
+jest.mock("@/features/payments/useContractEvents", () => ({
   useContractEvents: () => ({
     events: [],
     latestLedger: 0,
@@ -176,7 +176,7 @@ jest.mock("@/hooks/useContractEvents", () => ({
   }),
 }));
 
-jest.mock("@/hooks/usePayment", () => ({
+jest.mock("@/features/payments/usePayment", () => ({
   usePayment: () => ({
     payShare: jest.fn(async () => {}),
     reconcileQrPayment: jest.fn(async () => false),

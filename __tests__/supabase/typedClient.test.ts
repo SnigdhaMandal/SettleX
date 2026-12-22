@@ -4,9 +4,9 @@ import * as path from "path";
 describe("Typed Supabase client and resolve_user_profile (Issue #193)", () => {
   const typesPath = path.resolve(__dirname, "../../types/supabase.ts");
   const sessionPath = path.resolve(__dirname, "../../lib/supabase/session.ts");
-  const authContextPath = path.resolve(__dirname, "../../context/AuthContext.tsx");
-  const expenseContextPath = path.resolve(__dirname, "../../context/ExpenseContext.tsx");
-  const tripContextPath = path.resolve(__dirname, "../../context/TripContext.tsx");
+  const authContextPath = path.resolve(__dirname, "../../features/auth/AuthContext.tsx");
+  const expenseContextPath = path.resolve(__dirname, "../../features/expenses/ExpenseContext.tsx");
+  const tripContextPath = path.resolve(__dirname, "../../features/trips/TripContext.tsx");
   const packageJsonPath = path.resolve(__dirname, "../../package.json");
   const generatorPath = path.resolve(__dirname, "../../scripts/generate-supabase-types.js");
 

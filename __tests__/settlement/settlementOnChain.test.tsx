@@ -2,7 +2,7 @@
 
 import React, { useState } from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { SettlementSummary } from "@/components/trips/SettlementSummary";
+import { SettlementSummary } from "@/features/trips/components/SettlementSummary";
 import { buildPaymentTransaction } from "@/lib/stellar/buildTransaction";
 import { submitSignedTransaction } from "@/lib/stellar/submitTransaction";
 import { recordPaymentOnChain } from "@/lib/stellar/contract";
@@ -55,7 +55,7 @@ jest.mock("@/lib/freighter", () => ({
   signXDR: jest.fn(),
 }));
 
-jest.mock("@/hooks/useWallet", () => ({
+jest.mock("@/features/wallet/useWallet", () => ({
   useWallet: jest.fn(),
 }));
 
@@ -156,7 +156,7 @@ function Harness({ trip: t, expenses: e }: { trip: Trip; expenses: Expense[] }) 
 }
 
 describe("Settle-up records one settlement per net transfer (Issues #203, #209)", () => {
-  const mockedUseWallet = jest.requireMock("@/hooks/useWallet").useWallet;
+  const mockedUseWallet = jest.requireMock("@/features/wallet/useWallet").useWallet;
   const mockedUseToast = jest.requireMock("@/components/ui/Toast").useToast;
 
   const originalFetch = global.fetch;
