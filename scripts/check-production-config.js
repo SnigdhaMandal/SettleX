@@ -112,7 +112,15 @@ function main() {
   const missingRequired = [];
   const missingRecommended = [];
 
+  const conflicts = [];
   for (const entry of requirements) {
+    if (entry.requirement === "forbidden") {
+      if (!isBlank(process.env[entry.name])) {
+        conflicts.push(entry);
+        console.error(`::error::${entry.name} must not be set in production. ${entry.impact}`);
+      }
+      continue;
+    }
     if (!isBlank(process.env[entry.name])) {
       console.log(`  ok        ${entry.name}`);
       continue;
@@ -127,7 +135,6 @@ function main() {
     }
   }
 
-  const conflicts = [];
   for (const pair of mustDiffer) {
     const left = process.env[pair.a];
     const right = process.env[pair.b];
@@ -146,9 +153,8 @@ function main() {
 
   if (missingRequired.length > 0 || conflicts.length > 0) {
     console.error(
-      `Production configuration is incomplete: ${missingRequired.length} required ` +
-        `variable(s) missing, ${conflicts.length} conflict(s). ` +
-        "A deployment in this state cannot serve a sign-in.",
+      `Production configuration is invalid: ${missingRequired.length} required ` +
+        `variable(s) missing, ${conflicts.length} conflict(s).`,
     );
     process.exit(1);
   }

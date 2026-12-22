@@ -17,6 +17,7 @@ jobs:
       # The authoritative list lives in lib/config/requirements.ts; a value
       # missing from this block is reported by the check step below rather than
       # discovered by the first user who tries to sign in.
+      NEXT_PUBLIC_E2E_TEST_WALLET: ${{ vars.NEXT_PUBLIC_E2E_TEST_WALLET || secrets.NEXT_PUBLIC_E2E_TEST_WALLET }}
       NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
       NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
       NEXT_PUBLIC_CONTRACT_ID: ${{ secrets.NEXT_PUBLIC_CONTRACT_ID }}

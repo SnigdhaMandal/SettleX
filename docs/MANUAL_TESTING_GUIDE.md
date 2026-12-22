@@ -23,6 +23,11 @@ For **each** installed wallet (Freighter, xBull, Lobstr, Rabet):
 - [ ] Try **equal** and **custom weight** splits — shares recompute live and sum to the total.
 - [ ] Validation blocks zero/negative amounts and malformed addresses.
 
+## 2a. Edit an unpaid expense
+- [ ] Split 10 XLM equally between two members and have the second member accept without paying.
+- [ ] As the creator, change only the title. Reload and verify the second member's acceptance is preserved.
+- [ ] Change the total to 12 XLM. Verify the second member now owes 6 XLM and must accept again.
+
 ## 3. Pay a share (the core flow)
 - [ ] Click Pay → wallet prompts to sign → confirm.
 - [ ] Status walks through building → signing → submitting → recording.
@@ -34,11 +39,21 @@ For **each** installed wallet (Freighter, xBull, Lobstr, Rabet):
 ## 3a. Contract receipt scope
 - [ ] Open a `record_payment` transaction on Stellar Expert: it invokes only the settlement contract (no nested contract call) and moves no XLM. The XLM transfer is the separate Horizon payment.
 
+## 3b. Settle a trip with a net transfer
+- [ ] Split a 10 XLM trip expense equally between two members. Confirm the other member owes the payer 5 XLM.
+- [ ] Settle the 5 XLM through the trip's net transfer flow and reload both the trip and the expense.
+- [ ] Verify the trip balance is zero and the expense no longer offers to pay the same share again.
+
 ## 4. Cross-user sync (needs Supabase)
 - [ ] Open the same trip in a second browser/user; an expense or payment update appears in the other within about five seconds while the page is visible.
 - [ ] Hide the second browser tab, make a change, then return to it; it refreshes promptly without a manual reload.
 - [ ] In DevTools, confirm `/api/auth/verify` does not return an access token in its JSON body and the session cookie is HttpOnly.
 - [ ] Confirm Supabase REST requests go to the same-origin `/api/supabase/rest/v1/*` route, not directly to the Supabase URL.
+
+## 4a. Preserve transfer history when archiving a trip
+- [ ] As the trip creator, open a trip with a partial transfer and note its amount and transaction hash.
+- [ ] Confirm deletion is blocked. Choose **Archive** and verify the trip disappears from the active list.
+- [ ] Choose **Show archived trips**, then **Restore**. Reopen the trip from the active list and verify the expense, transfer amount and hash are unchanged.
 
 ## 5. PWA
 - [ ] `npm run build && npm run start`, open in Chrome → install prompt appears; install works and launches standalone with the correct icon.

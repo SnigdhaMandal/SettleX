@@ -7,7 +7,7 @@
  */
 
 /** Whether a missing variable breaks the deployment or only degrades it. */
-export type Requirement = "required" | "recommended";
+export type Requirement = "required" | "recommended" | "forbidden";
 
 export interface ConfigRequirement {
   name: string;
@@ -19,6 +19,12 @@ export interface ConfigRequirement {
 }
 
 export const CONFIG_REQUIREMENTS: readonly ConfigRequirement[] = [
+  {
+    name: "NEXT_PUBLIC_E2E_TEST_WALLET",
+    requirement: "forbidden",
+    buildTime: true,
+    impact: "The test adapter can replace real wallets in the browser bundle.",
+  },
   {
     name: "NEXT_PUBLIC_SUPABASE_URL",
     requirement: "required",
@@ -102,6 +108,16 @@ export function checkConfig(env: NodeJS.ProcessEnv = process.env): ConfigReport 
   const warnings: ConfigProblem[] = [];
 
   for (const entry of CONFIG_REQUIREMENTS) {
+    if (entry.requirement === "forbidden") {
+      if (!isBlank(env[entry.name])) {
+        problems.push({
+          name: entry.name,
+          requirement: entry.requirement,
+          message: `${entry.name} must not be set in production. ${entry.impact}`,
+        });
+      }
+      continue;
+    }
     if (!isBlank(env[entry.name])) continue;
 
     const problem: ConfigProblem = {

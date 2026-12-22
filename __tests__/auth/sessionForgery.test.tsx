@@ -59,7 +59,7 @@ jest.mock("@/components/ui/Toast", () => ({
   }),
 }));
 
-const { getAuthenticatedClient } = require("@/lib/supabase/session");
+const { getAuthenticatedClient, onSessionChange } = require("@/lib/supabase/session");
 const { isFreighterInstalled } = require("@/lib/freighter");
 
 // ─── Fixtures ─────────────────────────────────────────────────────────────────
@@ -108,12 +108,13 @@ function profileReturningClient(walletAddress: string) {
 }
 
 function Probe() {
-  const { isAuthenticated, isLoading, user } = useAuth();
+  const { isAuthenticated, isLoading, user, sessionError } = useAuth();
   return (
     <div>
       <span data-testid="authed">{String(isAuthenticated)}</span>
       <span data-testid="loading">{String(isLoading)}</span>
       <span data-testid="name">{user?.displayName ?? "-"}</span>
+      <span data-testid="session-error">{sessionError}</span>
     </div>
   );
 }
@@ -242,6 +243,22 @@ describe("wallet-scoped cache cleanup", () => {
 });
 
 describe("verified session", () => {
+  it("clears the profile and prompts for sign-in after a proxy rejection", async () => {
+    forgeLocalStorage(VICTIM);
+    getAddressSilently.mockResolvedValue(VICTIM);
+    getAuthenticatedClient.mockResolvedValue(profileReturningClient(VICTIM));
+    renderApp();
+    await waitFor(() => expect(screen.getByTestId("authed").textContent).toBe("true"));
+
+    act(() => {
+      for (const [listener] of onSessionChange.mock.calls) listener(VICTIM);
+    });
+    expect(screen.getByTestId("authed").textContent).toBe("false");
+    expect(screen.getByTestId("name").textContent).toBe("-");
+    expect(screen.getByTestId("session-error").textContent).toMatch(/sign in again/i);
+    expect(localStorage.getItem(getWalletScopedKey(LS_USER, VICTIM))).toBeNull();
+  });
+
   it("authenticates only after the handshake mints a token for this address", async () => {
     forgeLocalStorage(VICTIM);
     getAddressSilently.mockResolvedValue(VICTIM);

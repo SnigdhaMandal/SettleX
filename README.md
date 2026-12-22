@@ -300,6 +300,7 @@ The contract defines errors 1-14; meanings and validation cases are listed below
 | 12 | Unauthorized | Required admin or attestor authorization is missing |
 | 13 | InvalidPage | Page limit or pagination parameters are invalid |
 | 14 | IndexOverflow | Bounded trip index reached capacity |
+| 15 | TxHashAlreadyUsed | Another record already uses this transaction hash |
 
 ### Why a Smart Contract?
 
