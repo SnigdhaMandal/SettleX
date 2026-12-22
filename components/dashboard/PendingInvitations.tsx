@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/Button";
 import { useToast } from "@/components/ui/Toast";
 import { useWallet } from "@/hooks/useWallet";
 import { requireAuthenticatedClient } from "@/lib/supabase/session";
-import { formatAddress, formatXLM } from "@/lib/utils";
+import { formatAddress, formatXLM } from "@/lib/utils/formatters";
 
 type PendingInvitation = {
   entity_type: "expense" | "trip";

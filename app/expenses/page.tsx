@@ -24,7 +24,7 @@ import { ExpenseForm } from "@/components/expenses/ExpenseForm";
 import { SplitCalculator } from "@/components/expenses/SplitCalculator";
 import { PaymentStatus } from "@/components/payment/PaymentStatus";
 import { useToast } from "@/components/ui/Toast";
-import { formatXLM } from "@/lib/utils";
+import { formatXLM } from "@/lib/utils/formatters";
 import type { Expense, SplitShare } from "@/types/expense";
 import type { Trip } from "@/types/trip";
 
