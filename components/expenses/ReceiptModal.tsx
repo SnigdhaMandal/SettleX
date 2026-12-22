@@ -10,7 +10,8 @@ import {
   STELLAR_NETWORK,
   stellarNetworkLabel,
 } from "@/lib/utils/constants";
-import { cn, formatAddress, formatXLM } from "@/lib/utils";
+import { cn } from "@/lib/utils/classes";
+import { formatAddress, formatXLM } from "@/lib/utils/formatters";
 import { parsePaymentMemo } from "@/lib/stellar/memo";
 
 export interface ReceiptModalProps {

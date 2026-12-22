@@ -26,7 +26,7 @@ import { AuthGuard } from "@/components/auth/AuthGuard";
 import { ConnectWalletButton } from "@/components/wallet/ConnectWalletButton";
 import { WalletInfo } from "@/components/wallet/WalletInfo";
 import { Spinner } from "@/components/ui/Spinner";
-import { formatAddress, formatXLM } from "@/lib/utils";
+import { formatAddress, formatXLM } from "@/lib/utils/formatters";
 import { xlmToStroops, stroopsToXlm } from "@/lib/split/calculator";
 import type { Expense } from "@/types/expense";
 import { PendingInvitations } from "@/components/dashboard/PendingInvitations";
