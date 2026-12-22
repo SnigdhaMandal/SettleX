@@ -33,7 +33,7 @@ import { useWallet } from "@/hooks/useWallet";
 import { useAuth } from "@/context/AuthContext";
 import { useToast } from "@/components/ui/Toast";
 import { reportError } from "@/lib/observability/logger";
-import { formatXLM } from "@/lib/utils";
+import { formatXLM } from "@/lib/utils/formatters";
 import { stroopsToXlm, xlmToStroops } from "@/lib/split/calculator";
 import type { Expense, Member, SplitShare } from "@/types/expense";
 

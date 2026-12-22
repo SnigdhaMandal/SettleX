@@ -3,7 +3,8 @@
 import React, { useState } from "react";
 import { motion } from "framer-motion";
 import { ExternalLink, ReceiptIcon } from "lucide-react";
-import { formatAddress, formatXLM, cn } from "@/lib/utils";
+import { cn } from "@/lib/utils/classes";
+import { formatAddress, formatXLM } from "@/lib/utils/formatters";
 import { STELLAR_EXPLORER } from "@/lib/utils/constants";
 import { PayButton } from "@/components/payment/PayButton";
 import { QRToggle } from "@/components/payment/QRCodeDisplay";
