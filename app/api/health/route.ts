@@ -10,7 +10,14 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function GET() {
-  const report = checkConfig();
+  // Next inlines direct public env references. Check the built bundle even
+  // when the deployment removes the flag from the runtime environment.
+  const runtimeEnv = process.env;
+  const report = checkConfig({
+    ...runtimeEnv,
+    NEXT_PUBLIC_E2E_TEST_WALLET:
+      process.env.NEXT_PUBLIC_E2E_TEST_WALLET?.trim() || runtimeEnv.NEXT_PUBLIC_E2E_TEST_WALLET,
+  });
 
   const isOnlyServiceRoleMissing =
     !report.ok &&
@@ -24,7 +31,8 @@ export async function GET() {
     {
       status,
       // only expose var names, never values
-      missingRequired: report.problems.map((problem) => problem.name),
+      missingRequired: report.problems.filter(p => p.requirement !== "forbidden").map(p => p.name),
+      forbidden: report.problems.filter(p => p.requirement === "forbidden").map(p => p.name),
       missingRecommended: report.warnings.map((problem) => problem.name),
       inactiveControls: isOnlyServiceRoleMissing
         ? [

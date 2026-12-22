@@ -26,6 +26,16 @@ function completeEnv(): NodeJS.ProcessEnv {
 }
 
 describe("checkConfig", () => {
+  it("rejects a test wallet in an otherwise complete production environment", () => {
+    const env = completeEnv();
+    env.NEXT_PUBLIC_E2E_TEST_WALLET = "true";
+    const report = checkConfig(env);
+    expect(report.ok).toBe(false);
+    expect(report.problems).toEqual([
+      expect.objectContaining({ name: "NEXT_PUBLIC_E2E_TEST_WALLET", requirement: "forbidden" }),
+    ]);
+  });
+
   it("passes a fully configured environment", () => {
     const report = checkConfig(completeEnv());
     expect(report.ok).toBe(true);
