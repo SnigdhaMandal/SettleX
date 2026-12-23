@@ -11,18 +11,18 @@ import {
   ChevronRight,
   Inbox,
 } from "lucide-react";
-import { useWallet } from "@/hooks/useWallet";
-import { useAuth } from "@/context/AuthContext";
-import { useExpense } from "@/hooks/useExpense";
-import { usePayment } from "@/hooks/usePayment";
-import { useTripShareCoverage } from "@/hooks/useTripShareCoverage";
-import { useTrip } from "@/hooks/useTrip";
-import { ConnectWalletButton } from "@/components/wallet/ConnectWalletButton";
-import { AuthGuard } from "@/components/auth/AuthGuard";
+import { useWallet } from "@/features/wallet/useWallet";
+import { useAuth } from "@/features/auth/AuthContext";
+import { useExpense } from "@/features/expenses/useExpense";
+import { usePayment } from "@/features/payments/usePayment";
+import { useTripShareCoverage } from "@/features/trips/useTripShareCoverage";
+import { useTrip } from "@/features/trips/useTrip";
+import { ConnectWalletButton } from "@/features/wallet/components/ConnectWalletButton";
+import { AuthGuard } from "@/features/auth/components/AuthGuard";
 import { Modal } from "@/components/ui/Modal";
-import { ExpenseForm } from "@/components/expenses/ExpenseForm";
-import { SplitCalculator } from "@/components/expenses/SplitCalculator";
-import { PaymentStatus } from "@/components/payment/PaymentStatus";
+import { ExpenseForm } from "@/features/expenses/components/ExpenseForm";
+import { SplitCalculator } from "@/features/expenses/components/SplitCalculator";
+import { PaymentStatus } from "@/features/payments/components/PaymentStatus";
 import { useToast } from "@/components/ui/Toast";
 import { formatXLM } from "@/lib/utils/formatters";
 import type { Expense, SplitShare } from "@/types/expense";
@@ -199,16 +199,14 @@ function ExpenseCard({
                 payerWalletAddress={payer?.walletAddress}
                 totalAmount={expense.totalAmount}
                 expenseTitle={expense.title}
-                disablePay={expense.settled}
-                netSettledShares={expense.settled
-                  ? new Map(expense.shares.map((share) => [share.memberId, "offset" as const]))
-                  : undefined}
                 onPay={handlePay}
                 onReconcileQr={handleReconcileQr}
                 payingShareId={payingShareId ?? undefined}
                 pendingShareIds={pendingShareIds}
-                netSettledShares={netSettledShares}
-                disablePay={tripsLoading || unavailable}
+                netSettledShares={netSettledShares ?? (expense.settled
+                  ? new Map(expense.shares.map((share) => [share.memberId, "offset" as const]))
+                  : undefined)}
+                disablePay={expense.settled || tripsLoading || unavailable}
                 connectedWalletAddress={currentUserPublicKey}
               />
 

@@ -16,21 +16,20 @@ import {
   Inbox,
   CheckCircle2,
 } from "lucide-react";
-import { useTrip } from "@/hooks/useTrip";
-import { useExpense } from "@/hooks/useExpense";
-import { usePayment } from "@/hooks/usePayment";
-import { useContractEvents } from "@/hooks/useContractEvents";
-import { useTripSettlements } from "@/hooks/useTripSettlements";
-import { deriveRawDebts, memberBalances, netSettledShares, type NetSettledReason } from "@/lib/settlement/netBalance";
-import { ConnectWalletButton } from "@/components/wallet/ConnectWalletButton";
-import { AuthGuard } from "@/components/auth/AuthGuard";
+import { useTrip } from "@/features/trips/useTrip";
+import { useExpense } from "@/features/expenses/useExpense";
+import { usePayment } from "@/features/payments/usePayment";
+import { useTripShareCoverage } from "@/features/trips/useTripShareCoverage";
+import { deriveRawDebts, memberBalances, type NetSettledReason } from "@/lib/settlement/netBalance";
+import { ConnectWalletButton } from "@/features/wallet/components/ConnectWalletButton";
+import { AuthGuard } from "@/features/auth/components/AuthGuard";
 import { Modal } from "@/components/ui/Modal";
-import { ExpenseForm } from "@/components/expenses/ExpenseForm";
-import { SplitCalculator } from "@/components/expenses/SplitCalculator";
-import { SettlementSummary } from "@/components/trips/SettlementSummary";
-import { PaymentStatus } from "@/components/payment/PaymentStatus";
-import { useWallet } from "@/hooks/useWallet";
-import { useAuth } from "@/context/AuthContext";
+import { ExpenseForm } from "@/features/expenses/components/ExpenseForm";
+import { SplitCalculator } from "@/features/expenses/components/SplitCalculator";
+import { SettlementSummary } from "@/features/trips/components/SettlementSummary";
+import { PaymentStatus } from "@/features/payments/components/PaymentStatus";
+import { useWallet } from "@/features/wallet/useWallet";
+import { useAuth } from "@/features/auth/AuthContext";
 import { useToast } from "@/components/ui/Toast";
 import { reportError } from "@/lib/observability/logger";
 import { formatXLM } from "@/lib/utils/formatters";
@@ -508,7 +507,7 @@ export default function TripDetailPage() {
                           expense={expense}
                           currentUserPublicKey={publicKey}
                           tripId={trip.id}
-                          netSettled={netCoveredFor(expense.id)}
+                          netSettled={coverage.get(expense.id)}
                           disablePay={trip.settled || settlementsUnavailable}
                         />
                       ))}
