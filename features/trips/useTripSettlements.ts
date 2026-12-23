@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useWallet } from "@/hooks/useWallet";
+import { useWallet } from "@/features/wallet/useWallet";
 import { userFacingMessage } from "@/lib/errors/userMessage";
 import { fetchTripSettlements } from "@/lib/settlement/tripSettlements";
 import type { TripSettlement } from "@/types/trip";

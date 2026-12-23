@@ -16,9 +16,9 @@ import {
   stroopsToXlm,
   xlmToStroops,
 } from "@/lib/split/calculator";
-import { useExpense } from "@/hooks/useExpense";
+import { useExpense } from "@/features/expenses/useExpense";
 import { useToast } from "@/components/ui/Toast";
-import { useAuth } from "@/context/AuthContext";
+import { useAuth } from "@/features/auth/AuthContext";
 import type { Expense, ExpenseFormData, Member, SplitMode } from "@/types/expense";
 
 const MAX_MEMBERS = 50;

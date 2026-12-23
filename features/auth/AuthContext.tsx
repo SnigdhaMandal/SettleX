@@ -14,7 +14,7 @@ import {
   onSessionChange,
   requireAuthenticatedClient,
 } from "@/lib/supabase/session";
-import { useWalletContext } from "./WalletContext";
+import { useWalletContext } from "@/features/wallet/WalletContext";
 import { getWalletScopedKey, LS_PUBLIC_KEY, LS_USER } from "@/lib/utils/constants";
 import { parseUserRow } from "@/lib/supabase/rowGuards";
 import { useToast } from "@/components/ui/Toast";

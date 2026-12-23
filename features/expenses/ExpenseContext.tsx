@@ -17,7 +17,7 @@ import {
 } from "@/lib/supabase/session";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database, Json } from "@/types/supabase";
-import { useWalletContext } from "./WalletContext";
+import { useWalletContext } from "@/features/wallet/WalletContext";
 import { logWarn, reportError } from "@/lib/observability/logger";
 import { supabaseErrorFields } from "@/lib/observability/supabaseError";
 import { parseExpenseRow } from "@/lib/supabase/rowGuards";
@@ -373,7 +373,7 @@ export function ExpenseProvider({ children }: { children: React.ReactNode }) {
               if (linkErr) throw linkErr;
             } catch (linkErr) {
               // Roll back the inserted expense from DB so we don't leave an unlinked orphan
-              await client.from("expenses").delete().eq("id", expense.id).catch(() => {});
+              await Promise.resolve(client.from("expenses").delete().eq("id", expense.id)).catch(() => {});
               throw linkErr;
             }
           }

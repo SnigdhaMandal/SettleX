@@ -4,7 +4,7 @@ import React from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { CheckCircle2, XCircle, Loader2, Database, Clock } from "lucide-react";
 import { TransactionHash } from "./TransactionHash";
-import type { PaymentState } from "@/hooks/usePayment";
+import type { PaymentState } from "@/features/payments/usePayment";
 import { cn } from "@/lib/utils/classes";
 
 interface PaymentStatusProps {

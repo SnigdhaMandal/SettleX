@@ -17,7 +17,7 @@ import {
 } from "@/lib/supabase/session";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database, Json } from "@/types/supabase";
-import { useWalletContext } from "./WalletContext";
+import { useWalletContext } from "@/features/wallet/WalletContext";
 import { parseTripRow } from "@/lib/supabase/rowGuards";
 import { logWarn, reportError } from "@/lib/observability/logger";
 import { supabaseErrorFields } from "@/lib/observability/supabaseError";

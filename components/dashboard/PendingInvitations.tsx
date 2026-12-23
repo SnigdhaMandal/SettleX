@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { CalendarDays, Inbox, Map, ReceiptText } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { useToast } from "@/components/ui/Toast";
-import { useWallet } from "@/hooks/useWallet";
+import { useWallet } from "@/features/wallet/useWallet";
 import { requireAuthenticatedClient } from "@/lib/supabase/session";
 import { formatAddress, formatXLM } from "@/lib/utils/formatters";
 

@@ -11,7 +11,7 @@ import {
   LogOut,
   ExternalLink,
 } from "lucide-react";
-import { useWallet } from "@/hooks/useWallet";
+import { useWallet } from "@/features/wallet/useWallet";
 import { Spinner } from "@/components/ui/Spinner";
 import { formatAddress, formatXLM } from "@/lib/utils/formatters";
 import { STELLAR_EXPLORER, type StellarNetwork } from "@/lib/utils/constants";
