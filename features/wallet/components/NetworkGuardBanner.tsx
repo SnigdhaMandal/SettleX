@@ -1,7 +1,7 @@
 "use client";
 
 import { AlertTriangle, CheckCircle, RefreshCw } from "lucide-react";
-import { useWallet } from "@/hooks/useWallet";
+import { useWallet } from "@/features/wallet/useWallet";
 import { stellarNetworkLabel } from "@/lib/utils/constants";
 
 export function NetworkGuardBanner() {

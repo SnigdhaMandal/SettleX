@@ -1,8 +1,8 @@
 "use client";
 
 import { useMemo } from "react";
-import { useContractEvents } from "@/hooks/useContractEvents";
-import { useTripSettlements } from "@/hooks/useTripSettlements";
+import { useContractEvents } from "@/features/payments/useContractEvents";
+import { useTripSettlements } from "@/features/trips/useTripSettlements";
 import { netSettledShares, type NetSettledReason } from "@/lib/settlement/netBalance";
 import type { Expense } from "@/types/expense";
 import type { Trip } from "@/types/trip";

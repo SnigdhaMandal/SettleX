@@ -2,7 +2,7 @@
 
 import React, { useState } from "react";
 import { Copy, Check, RefreshCw, ExternalLink, LogOut } from "lucide-react";
-import { useWallet } from "@/hooks/useWallet";
+import { useWallet } from "@/features/wallet/useWallet";
 import { Spinner } from "@/components/ui/Spinner";
 import { formatAddress, formatXLM } from "@/lib/utils/formatters";
 import { STELLAR_EXPLORER } from "@/lib/utils/constants";

@@ -1,16 +1,16 @@
 import type { Metadata, Viewport } from "next";
 import { Poppins } from "next/font/google";
 import "./globals.css";
-import { WalletProvider } from "@/context/WalletContext";
-import { AuthProvider } from "@/context/AuthContext";
+import { WalletProvider } from "@/features/wallet/WalletContext";
+import { AuthProvider } from "@/features/auth/AuthContext";
 import { ToastProvider } from "@/components/ui/Toast";
-import { ExpenseProvider } from "@/context/ExpenseContext";
-import { TripProvider } from "@/context/TripContext";
+import { ExpenseProvider } from "@/features/expenses/ExpenseContext";
+import { TripProvider } from "@/features/trips/TripContext";
 import { ServiceWorkerRegister } from "@/components/pwa/ServiceWorkerRegister";
 import { ObservabilityInit } from "@/components/observability/ObservabilityInit";
 import { InstallPrompt } from "@/components/pwa/InstallPrompt";
-import { NetworkGuardBanner } from "@/components/wallet/NetworkGuardBanner";
-import { SessionExpiryBanner } from "@/components/auth/SessionExpiryBanner";
+import { NetworkGuardBanner } from "@/features/wallet/components/NetworkGuardBanner";
+import { SessionExpiryBanner } from "@/features/auth/components/SessionExpiryBanner";
 
 const poppins = Poppins({
   subsets: ["latin"],

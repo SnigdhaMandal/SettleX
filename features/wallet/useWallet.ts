@@ -1,6 +1,6 @@
 "use client";
 
-import { useWalletContext } from "@/context/WalletContext";
+import { useWalletContext } from "@/features/wallet/WalletContext";
 
 export function useWallet() {
   return useWalletContext();

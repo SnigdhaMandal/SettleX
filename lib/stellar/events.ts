@@ -140,16 +140,8 @@ export async function fetchContractEvents(
     const MAX_PAGES = 50;
 
     for (let page = 0; page < MAX_PAGES; page++) {
-      const requestParams: {
-        filters: Array<{
-          type: "contract";
-          contractIds: string[];
-          topics: string[][];
-        }>;
-        limit: number;
-        startLedger?: number;
-        cursor?: string;
-      } = {
+      const requestParams: rpc.Api.GetEventsRequest = {
+        ...(cursor ? { cursor } : { startLedger: fromLedger }),
         filters: [
           {
             type: "contract",
@@ -159,12 +151,6 @@ export async function fetchContractEvents(
         ],
         limit: 200,
       };
-
-      if (cursor) {
-        requestParams.cursor = cursor;
-      } else {
-        requestParams.startLedger = fromLedger;
-      }
 
       const response = (await server.getEvents(requestParams)) as rpc.Api.GetEventsResponse & {
         cursor?: string;

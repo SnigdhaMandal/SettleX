@@ -17,16 +17,16 @@ import {
 } from "@/lib/stellar/submitTransaction";
 import { recordPaymentOnChain } from "@/lib/stellar/contract";
 import { signXDR } from "@/lib/freighter";
-import { useWallet } from "@/hooks/useWallet";
+import { useWallet } from "@/features/wallet/useWallet";
 import { useToast } from "@/components/ui/Toast";
 import {
   CONTRACT_ID,
   NETWORK_PASSPHRASE,
   stellarNetworkLabel,
 } from "@/lib/utils/constants";
-import { PayButton } from "@/components/payment/PayButton";
-import { PaymentStatus } from "@/components/payment/PaymentStatus";
-import type { PaymentState } from "@/hooks/usePayment";
+import { PayButton } from "@/features/payments/components/PayButton";
+import { PaymentStatus } from "@/features/payments/components/PaymentStatus";
+import type { PaymentState } from "@/features/payments/usePayment";
 import { cn } from "@/lib/utils/classes";
 import { formatXLM } from "@/lib/utils/formatters";
 import { userFacingMessage } from "@/lib/errors/userMessage";
