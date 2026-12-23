@@ -18,13 +18,13 @@ import {
   CheckCircle2,
   AlertCircle,
 } from "lucide-react";
-import { useWallet } from "@/hooks/useWallet";
-import { useAuth } from "@/context/AuthContext";
-import { useExpense } from "@/hooks/useExpense";
-import { useTrip } from "@/hooks/useTrip";
-import { AuthGuard } from "@/components/auth/AuthGuard";
-import { ConnectWalletButton } from "@/components/wallet/ConnectWalletButton";
-import { WalletInfo } from "@/components/wallet/WalletInfo";
+import { useWallet } from "@/features/wallet/useWallet";
+import { useAuth } from "@/features/auth/AuthContext";
+import { useExpense } from "@/features/expenses/useExpense";
+import { useTrip } from "@/features/trips/useTrip";
+import { AuthGuard } from "@/features/auth/components/AuthGuard";
+import { ConnectWalletButton } from "@/features/wallet/components/ConnectWalletButton";
+import { WalletInfo } from "@/features/wallet/components/WalletInfo";
 import { Spinner } from "@/components/ui/Spinner";
 import { formatAddress, formatXLM } from "@/lib/utils/formatters";
 import { xlmToStroops, stroopsToXlm } from "@/lib/split/calculator";
