@@ -1,8 +1,8 @@
 "use client";
 
 import React, { useState } from "react";
-import { useAuth } from "@/context/AuthContext";
-import { useWalletContext } from "@/context/WalletContext";
+import { useAuth } from "@/features/auth/AuthContext";
+import { useWalletContext } from "@/features/wallet/WalletContext";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { useRouter } from "next/navigation";
