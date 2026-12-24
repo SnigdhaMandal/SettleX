@@ -20,7 +20,7 @@
     "types:supabase": "node scripts/generate-supabase-types.js"
   },
   "dependencies": {
-    "@creit.tech/stellar-wallets-kit": "^2.7.0",
+    "@creit.tech/stellar-wallets-kit": "^2.8.0",
     "@radix-ui/react-dialog": "^1.1.1",
     "@radix-ui/react-slot": "^1.1.0",
     "@stellar/freighter-api": "^6.0.1",
