@@ -35,7 +35,7 @@
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "serwist": "^9.0.0",
-    "tailwind-merge": "^2.4.0"
+    "tailwind-merge": "^3.7.3"
   },
   "devDependencies": {
     "@playwright/test": "^1.42.0",
